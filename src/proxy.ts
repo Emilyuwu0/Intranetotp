@@ -3,7 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function proxy(request: NextRequest) {
-  let response = NextResponse.next({
+  let supabaseResponse = NextResponse.next({
     request,
   });
 
@@ -15,17 +15,18 @@ export async function proxy(request: NextRequest) {
         getAll() {
           return request.cookies.getAll();
         },
+
         setAll(cookiesToSet) {
           cookiesToSet.forEach(({ name, value }) => {
             request.cookies.set(name, value);
           });
 
-          response = NextResponse.next({
+          supabaseResponse = NextResponse.next({
             request,
           });
 
           cookiesToSet.forEach(({ name, value, options }) => {
-            response.cookies.set(name, value, options);
+            supabaseResponse.cookies.set(name, value, options);
           });
         },
       },
@@ -34,29 +35,55 @@ export async function proxy(request: NextRequest) {
 
   const {
     data: { user },
+    error,
   } = await supabase.auth.getUser();
 
-  const isIntranet = request.nextUrl.pathname.startsWith("/dashboard") ||
-    request.nextUrl.pathname.startsWith("/fabricacion") ||
-    request.nextUrl.pathname.startsWith("/clientes") ||
-    request.nextUrl.pathname.startsWith("/pedidos") ||
-    request.nextUrl.pathname.startsWith("/despachos") ||
-    request.nextUrl.pathname.startsWith("/incidencias") ||
-    request.nextUrl.pathname.startsWith("/configuracion");
-
-  if (isIntranet && !user) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    return NextResponse.redirect(url);
+  if (error) {
+    console.error("Error verificando sesión:", error.message);
   }
 
-  if (request.nextUrl.pathname === "/login" && user) {
+  const pathname = request.nextUrl.pathname;
+
+  const protectedRoutes = [
+    "/dashboard",
+    "/fabricacion",
+    "/clientes",
+    "/pedidos",
+    "/ordenes",
+    "/despachos",
+    "/incidencias",
+    "/configuracion",
+  ];
+
+  const isProtected = protectedRoutes.some(
+    (route) =>
+      pathname === route || pathname.startsWith(`${route}/`)
+  );
+
+  function redirectWithCookies(path: string) {
     const url = request.nextUrl.clone();
-    url.pathname = "/dashboard";
-    return NextResponse.redirect(url);
+    url.pathname = path;
+
+    const redirectResponse = NextResponse.redirect(url);
+
+    supabaseResponse.cookies.getAll().forEach((cookie) => {
+      redirectResponse.cookies.set(cookie);
+    });
+
+    return redirectResponse;
   }
 
-  return response;
+  // Usuario sin sesión: enviar al login.
+  if (isProtected && !user) {
+    return redirectWithCookies("/login");
+  }
+
+  // Usuario autenticado: evitar volver al login.
+  if (pathname === "/login" && user) {
+    return redirectWithCookies("/dashboard");
+  }
+
+  return supabaseResponse;
 }
 
 export const config = {

@@ -349,7 +349,7 @@ export default function OrdenesPage() {
           type="button"
           onClick={handleRefresh}
           disabled={refreshing}
-          className="flex items-center gap-2 rounded-xl border border-[#EEEAF5] bg-white px-4 py-3 text-sm font-semibold text-[#168FDA] shadow-sm transition hover:bg-[#F8F6FC] disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl border border-[#EEEAF5] bg-white px-4 py-3 text-sm font-semibold text-[#168FDA] shadow-sm transition hover:bg-[#F7FCF6] disabled:opacity-50"
         >
           <RefreshCw
             size={16}
@@ -576,7 +576,7 @@ export default function OrdenesPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedOrder(order)}
-                        className="inline-flex items-center gap-2 rounded-lg bg-[#E8F7FF] px-3 py-2 text-[10px] font-semibold text-[#3FB9FE] transition hover:bg-[#E5DCFA]"
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#E8F7FF] px-3 py-2 text-[10px] font-semibold text-[#3FB9FE] transition hover:bg-[#B8E6FF] cursor-pointer"
                       >
                         <Eye size={14} />
                         Ver
@@ -628,7 +628,7 @@ export default function OrdenesPage() {
             <div className="space-y-6 overflow-y-auto p-5 md:p-6">
 
               {/* PATIENT */}
-              <section className="rounded-2xl bg-[#F8F6FC] p-4">
+              <section className="rounded-2xl bg-[#F7FCF6] p-4">
                 <div className="mb-4 flex items-center gap-2">
                   <UserRound size={17} className="text-[#3FB9FE]" />
                   <h3 className="text-xs font-bold text-[#51476A]">
@@ -748,7 +748,7 @@ export default function OrdenesPage() {
               </section>
 
               {/* TOTALS */}
-              <section className="rounded-2xl bg-[#F8F6FC] p-4">
+              <section className="rounded-2xl bg-[#F7FCF6] p-4">
                 <div className="space-y-3">
                   <div className="flex justify-between text-xs text-[#827B91]">
                     <span>Subtotal</span>
@@ -760,7 +760,7 @@ export default function OrdenesPage() {
                     <span>{formatCurrency(selectedOrder.shipping)}</span>
                   </div>
 
-                  <div className="flex justify-between border-t border-[#E9E3F2] pt-3">
+                  <div className="flex justify-between border-t border-[#D7FFCF] pt-3">
                     <span className="text-sm font-bold text-[#51476A]">
                       Total
                     </span>

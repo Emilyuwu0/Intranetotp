@@ -4,7 +4,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { jsPDF } from "jspdf";
 import { X, Plus, Trash2, FileDown } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "../../../../lib/subpbase/client";
 
 type FormulaData = {
   patient: string;

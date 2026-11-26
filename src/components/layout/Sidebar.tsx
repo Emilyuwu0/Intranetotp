@@ -28,12 +28,12 @@ const menuItems = [
   {
     title: "GESTIÓN",
     items: [
-      { name: "Clientes", href: "/clientes", icon: Users },
-      { name: "Pedidos", href: "/pedidos", icon: ShoppingBag },
+    /*   { name: "Clientes", href: "/clientes", icon: Users }, */
+    /*   { name: "Pedidos", href: "/pedidos", icon: ShoppingBag }, */
       { name: "Fabricación", href: "/fabricacion", icon: Factory },
       { name: "Órdenes", href: "/ordenes", icon: ClipboardList },
-      { name: "Despachos", href: "/despachos", icon: Truck },
-      { name: "Incidencias", href: "/incidencias", icon: AlertCircle },
+/*       { name: "Despachos", href: "/despachos", icon: Truck },
+      { name: "Incidencias", href: "/incidencias", icon: AlertCircle }, */
     ],
   },
 ];
