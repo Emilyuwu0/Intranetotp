@@ -1,0 +1,617 @@
+<!-- Calculadora Comercial V9 | Reconstrucción | Copiar todo en módulo Código de Divi -->
+<style>
+  #oys-v9 {
+    --navy: #071d4b;
+    --blue: #2ea8ec;
+    --green: #79cf48;
+    --line: #dce5ed;
+    font-family: Poppins, Arial, sans-serif;
+    color: var(--navy);
+    max-width: 1080px;
+    margin: 24px auto;
+    padding: 20px;
+    background: #f5f8fb;
+    border-radius: 18px;
+    line-height: 1.5;
+  }
+  #oys-v9 * {
+    box-sizing: border-box;
+  }
+  #oys-v9 h2,
+  #oys-v9 h3 {
+    color: var(--navy);
+    margin: 0 0 12px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  #oys-v9 h2 {
+    font-size: 27px;
+  }
+  #oys-v9 h3 {
+    font-size: 18px;
+  }
+  #oys-v9 p {
+    margin: 6px 0 14px;
+  }
+  #oys-v9 .eyebrow {
+    color: #146e9e;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1px;
+  }
+  #oys-v9 .layout {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+  }
+  #oys-v9 .column {
+    flex: 1;
+    min-width: 0;
+  }
+  #oys-v9 .panel {
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px;
+    margin-bottom: 14px;
+  }
+  #oys-v9 .fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  #oys-v9 label {
+    display: block;
+    flex: 1 1 42%;
+    min-width: 120px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  #oys-v9 input,
+  #oys-v9 select {
+    display: block;
+    width: 100%;
+    border: 1px solid #c4d3e1;
+    border-radius: 8px;
+    padding: 10px;
+    font: inherit;
+    font-size: 15px;
+    color: var(--navy);
+    background: #fff;
+    margin-top: 5px;
+    min-height: 42px;
+  }
+  #oys-v9 input:focus,
+  #oys-v9 select:focus {
+    outline: 2px solid var(--blue);
+    outline-offset: 1px;
+  }
+  #oys-v9 small,
+  #oys-v9 .muted {
+    color: #53677c;
+    font-size: 12px;
+  }
+  #oys-v9 .total {
+    background: var(--navy);
+    color: white;
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 12px;
+  }
+  #oys-v9 .total strong {
+    display: block;
+    font-size: 32px;
+    color: white;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  #oys-v9 .total small {
+    color: #d9e9f5;
+  }
+  #oys-v9 .stat {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 0;
+    font-size: 13px;
+  }
+  #oys-v9 .stat strong {
+    text-align: right;
+    white-space: nowrap;
+  }
+  #oys-v9 .notice {
+    padding: 10px 12px;
+    border-left: 4px solid var(--green);
+    background: #eff7e9;
+    font-size: 13px;
+    margin: 10px 0;
+  }
+  #oys-v9 .warning {
+    border-color: #d58a28;
+    background: #fff4e2;
+    color: #7f4b06;
+  }
+  #oys-v9 button {
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 10px 14px;
+    border: 1px solid #176da1;
+    border-radius: 8px;
+    background: #176da1;
+    color: white;
+    cursor: pointer;
+  }
+  #oys-v9 button.secondary {
+    background: white;
+    color: var(--navy);
+    border-color: var(--line);
+  }
+  #oys-v9 .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0;
+  }
+  #oys-v9 table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  #oys-v9 th,
+  #oys-v9 td {
+    padding: 9px 8px;
+    border-bottom: 1px solid var(--line);
+    text-align: right;
+    white-space: nowrap;
+  }
+  #oys-v9 th:first-child,
+  #oys-v9 td:first-child {
+    text-align: left;
+    white-space: normal;
+  }
+  #oys-v9 th {
+    background: #eef4fa;
+  }
+  #oys-v9 tr.active td {
+    background: #e7f4fc;
+    font-weight: 700;
+  }
+  #oys-v9 .scroll {
+    overflow-x: auto;
+  }
+  #oys-v9 [hidden] {
+    display: none !important;
+  }
+  @media (max-width: 760px) {
+    #oys-v9 {
+      padding: 12px;
+    }
+    #oys-v9 .layout {
+      display: block;
+    }
+    #oys-v9 h2 {
+      font-size: 23px;
+    }
+    #oys-v9 .panel {
+      padding: 14px;
+    }
+    #oys-v9 .total strong {
+      font-size: 28px;
+    }
+  }
+</style>
+<section id="oys-v9" aria-label="Calculadora comercial de precios">
+  <div class="eyebrow">ORTOPÉDICOS Y SALUD SAS · HERRAMIENTA COMERCIAL</div>
+  <h2>Calculadora Comercial </h2>
+  <p class="muted">
+    Precio de venta, rentabilidad y análisis de negociaciones · COP
+  </p>
+  <div class="layout">
+    <div class="column">
+      <div class="panel">
+        <h3>1. Compra y costo real</h3>
+        <div class="fields">
+          <label
+            >Costo unitario ($)<input
+              data-k="cost"
+              type="number"
+              min="0"
+              step="any"
+              value="100000"
+          /></label>
+          <label
+            >El costo ingresado<select data-k="costMode">
+              <option value="net">No incluye IVA</option>
+              <option value="gross">Incluye IVA</option>
+            </select></label
+          >
+          <label
+            >IVA de compra<select data-k="buy">
+              <option value="0">0%</option>
+              <option value="5">5%</option>
+              <option value="19" selected>19%</option>
+            </select></label
+          >
+          <label
+            >IVA de compra descontable<select data-k="deduct">
+              <option value="yes">Sí</option>
+              <option value="no">No, se suma al costo</option>
+            </select></label
+          >
+          <label
+            >Cantidad de unidades<input
+              data-k="qty"
+              type="number"
+              min="1"
+              step="1"
+              value="1"
+          /></label>
+        </div>
+        <div class="stat">
+          <span>IVA de compra / unidad</span
+          ><strong data-o="purchaseTax"></strong>
+        </div>
+        <div class="stat">
+          <span>Pago total al proveedor</span
+          ><strong data-o="supplier"></strong>
+        </div>
+        <div class="stat">
+          <span>Costo contable por unidad</span><strong data-o="real"></strong>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>2. IVA de venta y gastos</h3>
+        <div class="fields">
+          <label
+            >Tratamiento tributario<select data-k="sell">
+              <option value="excluded">Excluido de IVA</option>
+              <option value="exempt">Exento (0%)</option>
+              <option value="5">Gravado 5%</option>
+              <option value="19">Gravado 19%</option>
+            </select></label
+          >
+          <label
+            >Gastos adicionales del pedido ($)<input
+              data-k="fixed"
+              type="number"
+              min="0"
+              step="any"
+              value="0"
+          /></label>
+          <label
+            >Comisión sobre total cobrado (%)<input
+              data-k="fee"
+              type="number"
+              min="0"
+              max="99"
+              step="any"
+              value="0"
+          /></label>
+          <label
+            >Costo del envío ($)<input
+              data-k="ship"
+              type="number"
+              min="0"
+              step="any"
+              value="0"
+          /></label>
+          <label
+            >Modalidad de envío<select data-k="shipping">
+              <option value="separate">Cobrado por separado</option>
+              <option value="included">Incluido en el precio</option>
+              <option value="assumed">Asumido por la empresa</option>
+            </select></label
+          >
+        </div>
+        <p class="muted">
+          El envío por separado se modela al costo, sin IVA adicional. Verifica
+          su tratamiento tributario y el IVA descontable según el producto.
+        </p>
+      </div>
+      <div class="panel">
+        <h3>3. Margen comercial</h3>
+        <div class="notice" data-o="recommendation"></div>
+        <div class="fields">
+          <label
+            >Modo de selección<select data-k="mode">
+              <option value="auto">Automático por cantidad</option>
+              <option value="manual">Ajuste manual</option>
+            </select></label
+          ><label
+            >Margen objetivo<select data-k="margin">
+              <option value="20">20% · Negociación especial</option>
+              <option value="25">25% · Alto volumen</option>
+              <option value="30">30% · Mayorista</option>
+              <option value="35">35% · Especial</option>
+              <option value="40" selected>40% · Estándar</option>
+              <option value="45">45% · Superior</option>
+              <option value="50">50% · Preferencial</option>
+              <option value="55">55% · Máximo</option>
+            </select></label
+          >
+        </div>
+        <p class="muted">
+          1–2 U: 40% · 3–5 U: 35% · 6–11 U: 30% · 12+ U: 25%. Seleccionar un
+          margen cambia a modo manual.
+        </p>
+      </div>
+    </div>
+    <div class="column">
+      <div class="panel">
+        <h3>4. Resultado de venta</h3>
+        <div class="total">
+          <small>PRECIO UNITARIO AL CLIENTE</small
+          ><strong data-o="unit"></strong
+          ><small>Incluye IVA de venta cuando corresponde</small>
+        </div>
+        <div class="notice warning" data-o="error" hidden></div>
+        <div data-o="details"></div>
+        <div class="actions">
+          <button type="button" data-action="copy">Copiar resultado</button
+          ><button type="button" class="secondary" data-action="reset">
+            Restablecer
+          </button>
+        </div>
+        <small data-o="feedback" aria-live="polite"></small>
+      </div>
+      <div class="panel">
+        <h3>5. Analizador de negociación</h3>
+        <label
+          >Precio unitario ofrecido, IVA incluido ($)<input
+            data-k="offer"
+            type="number"
+            min="0"
+            step="any"
+            placeholder="Ej. 150000"
+        /></label>
+        <div data-o="analysis"></div>
+        <p class="muted">
+          Compara la oferta con el precio estándar del 40% y el margen sugerido
+          para la cantidad.
+        </p>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <h3>6. Comparador de márgenes</h3>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Margen / categoría</th>
+            <th>Precio unitario</th>
+            <th>Total cliente</th>
+            <th>Ganancia / U</th>
+            <th>Ganancia pedido</th>
+          </tr>
+        </thead>
+        <tbody data-o="compare"></tbody>
+      </table>
+    </div>
+  </div>
+  <p class="muted">
+    Margen objetivo calculado sobre ventas de productos antes de IVA, después de
+    los gastos ingresados. La utilidad bruta contable se muestra por separado.
+    No incluye impuesto de renta ni otros gastos no registrados.
+  </p>
+</section>
+<script>
+  (function () {
+    "use strict";
+    const root = document.getElementById("oys-v9");
+    if (!root || root.dataset.ready) return;
+    root.dataset.ready = "1";
+    const e = (k) => root.querySelector('[data-k="' + k + '"]'),
+      o = (k) => root.querySelector('[data-o="' + k + '"]'),
+      n = (k) => Math.max(0, Number(e(k).value) || 0),
+      v = (k) => e(k).value;
+    const cash = (x) =>
+      Number.isFinite(x)
+        ? new Intl.NumberFormat("es-CO", {
+            style: "currency",
+            currency: "COP",
+            maximumFractionDigits: 0,
+          }).format(x)
+        : "—";
+    const percent = (x) =>
+      Number.isFinite(x) ? x.toFixed(2).replace(".", ",") + "%" : "—";
+    const names = {
+      20: "Negociación especial",
+      25: "Alto volumen",
+      30: "Mayorista",
+      35: "Especial",
+      40: "Estándar",
+      45: "Superior",
+      50: "Preferencial",
+      55: "Máximo",
+    };
+    const row = (a, b) =>
+      '<div class="stat"><span>' +
+      a +
+      "</span><strong>" +
+      b +
+      "</strong></div>";
+    let summary = "";
+    function update() {
+      const q = Math.max(1, Math.floor(n("qty"))),
+        buy = n("buy") / 100,
+        net = v("costMode") === "gross" ? n("cost") / (1 + buy) : n("cost"),
+        real = net * (1 + (v("deduct") === "no" ? buy : 0)),
+        tax = Number(v("sell")) / 100 || 0,
+        fee = n("fee") / 100,
+        fixed = n("fixed"),
+        ship = n("ship"),
+        extra = v("shipping") === "separate" ? ship : 0,
+        suggest = q >= 12 ? 25 : q >= 6 ? 30 : q >= 3 ? 35 : 40;
+      if (v("mode") === "auto") e("margin").value = String(suggest);
+      const m = n("margin");
+      o("recommendation").textContent =
+        q + " U · " + suggest + "% recomendado · " + names[suggest];
+      o("purchaseTax").textContent = cash(net * buy);
+      o("supplier").textContent = cash(net * (1 + buy) * q);
+      o("real").textContent = cash(real);
+      function atPrice(p) {
+        const revenue = (p * q) / (1 + tax),
+          total = p * q + extra,
+          commission = total * fee,
+          gross = revenue - real * q,
+          profit = gross - fixed - ship + extra - commission;
+        return {
+          p,
+          revenue,
+          total,
+          commission,
+          gross,
+          profit,
+          margin: revenue > 0 ? (profit / revenue) * 100 : NaN,
+        };
+      }
+      function atMargin(target) {
+        const denom = 1 - target / 100 - fee * (1 + tax);
+        return denom > 0
+          ? atPrice(
+              Math.ceil(
+                ((real * q + fixed + ship - extra + extra * fee) * (1 + tax)) /
+                  denom /
+                  q,
+              ),
+            )
+          : null;
+      }
+      const a = atMargin(m),
+        standard = atMargin(40);
+      o("error").hidden = !!a;
+      o("error").textContent =
+        "La comisión y el margen no permiten calcular un precio válido.";
+      o("unit").textContent = a ? cash(a.p) : "—";
+      summary = "";
+      o("details").innerHTML = a
+        ? row("Total cliente", cash(a.total)) +
+          row("Venta de productos sin IVA", cash(a.revenue)) +
+          row("IVA de venta", cash(a.revenue * tax)) +
+          row("Costo contable del pedido", cash(real * q)) +
+          row("Utilidad bruta", cash(a.gross)) +
+          row(
+            "Margen bruto",
+            percent(a.revenue > 0 ? (a.gross / a.revenue) * 100 : NaN),
+          ) +
+          row("Gastos adicionales", cash(fixed)) +
+          row("Comisión", cash(a.commission)) +
+          row("Costo de envío", cash(ship)) +
+          row("Envío cobrado aparte", cash(extra)) +
+          row("Ganancia por unidad", cash(a.profit / q)) +
+          row("Ganancia después de gastos", cash(a.profit)) +
+          row("Margen después de gastos", percent(a.margin))
+        : "";
+      if (a)
+        summary =
+          "ORTOPÉDICOS Y SALUD SAS\nCantidad: " +
+          q +
+          "\nPrecio unitario: " +
+          cash(a.p) +
+          "\nTotal cliente: " +
+          cash(a.total) +
+          "\nGanancia pedido: " +
+          cash(a.profit) +
+          "\nMargen después de gastos: " +
+          percent(a.margin);
+      o("compare").innerHTML = [55, 50, 45, 40, 35, 30, 25, 20]
+        .map((t) => {
+          const r = atMargin(t);
+          return (
+            '<tr class="' +
+            (t === m ? "active" : "") +
+            '"><td>' +
+            t +
+            "% · " +
+            names[t] +
+            "</td><td>" +
+            cash(r ? r.p : NaN) +
+            "</td><td>" +
+            cash(r ? r.total : NaN) +
+            "</td><td>" +
+            cash(r ? r.profit / q : NaN) +
+            "</td><td>" +
+            cash(r ? r.profit : NaN) +
+            "</td></tr>"
+          );
+        })
+        .join("");
+      if (e("offer").value === "") {
+        o("analysis").innerHTML =
+          '<p class="muted">Ingresa el precio que propone el cliente.</p>';
+      } else {
+        const b = atPrice(n("offer")),
+          good = b.margin >= suggest - 0.000001;
+        o("analysis").innerHTML =
+          row("Total cliente", cash(b.total)) +
+          row("Ganancia por unidad", cash(b.profit / q)) +
+          row("Ganancia del pedido", cash(b.profit)) +
+          row("Margen después de gastos", percent(b.margin)) +
+          row(
+            "Diferencia de ganancia vs. 40%",
+            cash(standard ? b.profit - standard.profit : NaN),
+          ) +
+          '<div class="notice ' +
+          (good ? "" : "warning") +
+          '">' +
+          (good
+            ? "Cumple el margen sugerido."
+            : b.profit < 0
+              ? "Advertencia: la oferta genera pérdida."
+              : "Advertencia: margen inferior al sugerido.") +
+          "</div>";
+      }
+    }
+    root.addEventListener("input", (event) => {
+      if (event.target === e("margin")) e("mode").value = "manual";
+      update();
+    });
+    root.addEventListener("change", (event) => {
+      if (event.target === e("margin")) e("mode").value = "manual";
+      update();
+    });
+    root.addEventListener("click", async (event) => {
+      const action = event.target.dataset.action;
+      if (action === "reset") {
+        const defaults = {
+          cost: 100000,
+          costMode: "net",
+          buy: 19,
+          deduct: "yes",
+          qty: 1,
+          sell: "excluded",
+          fixed: 0,
+          fee: 0,
+          ship: 0,
+          shipping: "separate",
+          mode: "auto",
+          margin: 40,
+          offer: "",
+        };
+        Object.keys(defaults).forEach((k) => (e(k).value = defaults[k]));
+        o("feedback").textContent = "";
+        update();
+      }
+      if (action === "copy" && summary) {
+        try {
+          await navigator.clipboard.writeText(summary);
+          o("feedback").textContent = "Resultado copiado.";
+        } catch (err) {
+          const field = document.createElement("textarea");
+          field.value = summary;
+          root.appendChild(field);
+          field.select();
+          const copied = document.execCommand("copy");
+          field.remove();
+          o("feedback").textContent = copied
+            ? "Resultado copiado."
+            : "No se pudo copiar automáticamente.";
+        }
+      }
+    });
+    update();
+  })();
+</script>

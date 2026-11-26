@@ -1,0 +1,76 @@
+
+@import "tailwindcss";
+
+:root {
+  --background: #F8F6FF;
+  --foreground: #302B43;
+
+  --primary: #8066CC;
+  --primary-light: #EEE8FF;
+  --secondary: #DDF4EA;
+  --accent: #A8DCC5;
+
+  --card: #FFFFFF;
+  --muted: #8B8799;
+  --border: #EEEAF5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+
+.form-input {
+  width: 100%;
+  border: 1px solid #eeeaf5;
+  border-radius: 12px;
+  background: #fcfbfe;
+  padding: 12px 14px;
+  font-size: 13px;
+  color: #51476b;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.form-input::placeholder {
+  color: #b2aabd;
+}
+
+.form-input:focus {
+  border-color: #a48be8;
+  box-shadow: 0 0 0 3px rgba(128, 102, 204, 0.1);
+}
+
+
+.order-input {
+  width: 100%;
+  border: 1px solid #eeeaf5;
+  border-radius: 12px;
+  background: #fcfbfe;
+  padding: 11px 13px;
+  font-size: 13px;
+  color: #51476b;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.order-input:focus {
+  border-color: #a48be8;
+  box-shadow: 0 0 0 3px rgba(128, 102, 204, 0.1);
+}
+
+.order-input::placeholder {
+  color: #b2aabd;
+}

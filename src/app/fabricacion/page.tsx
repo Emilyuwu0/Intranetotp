@@ -1,0 +1,644 @@
+
+"use client";
+
+import { useState, type FormEvent } from "react";
+import OrderForm from "./components/OrdenForm";
+
+import {
+  Search,
+  Plus,
+  FileText,
+  Clock3,
+  CheckCircle2,
+  Users,
+  X,
+  UploadCloud,
+  MapPin,
+  Phone,
+  Eye,
+  ClipboardList,
+} from "lucide-react";
+
+type FormulaStatus =
+  | "Pendiente de revisión"
+  | "Revisada"
+  | "Orden creada";
+
+type Formula = {
+  id: number;
+  patient: string;
+  phone: string;
+  city: string;
+  fileName: string;
+  notes: string;
+  status: FormulaStatus;
+  date: string;
+};
+
+export default function FabricacionPage() {
+  const [formulas, setFormulas] = useState<Formula[]>([]);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("Todas");
+  const [showForm, setShowForm] = useState(false);
+
+  const [patient, setPatient] = useState("");
+  const [phone, setPhone] = useState("");
+  const [city, setCity] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [notes, setNotes] = useState("");
+
+  const [selectedFormula, setSelectedFormula] =
+    useState<Formula | null>(null);
+
+  const [nextOrderNumber, setNextOrderNumber] = useState(1);
+
+  // Indicadores
+  const pending = formulas.filter(
+    (formula) => formula.status === "Pendiente de revisión"
+  ).length;
+
+  const reviewed = formulas.filter(
+    (formula) => formula.status === "Revisada"
+  ).length;
+
+  const ordersCreated = formulas.filter(
+    (formula) => formula.status === "Orden creada"
+  ).length;
+
+  // Búsqueda y filtros
+  const filteredFormulas = formulas.filter((formula) => {
+    const matchesSearch =
+      formula.patient.toLowerCase().includes(search.toLowerCase()) ||
+      formula.phone.includes(search);
+
+    const matchesFilter =
+      filter === "Todas" || formula.status === filter;
+
+    return matchesSearch && matchesFilter;
+  });
+
+  // Registrar fórmula
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const newFormula: Formula = {
+      id: Date.now(),
+      patient,
+      phone,
+      city,
+      fileName,
+      notes,
+      status: "Pendiente de revisión",
+      date: new Date().toLocaleDateString("es-CO"),
+    };
+
+    setFormulas((current) => [newFormula, ...current]);
+
+    setPatient("");
+    setPhone("");
+    setCity("");
+    setFileName("");
+    setNotes("");
+    setShowForm(false);
+  }
+
+  // Revisar fórmula
+  function markAsReviewed(id: number) {
+    setFormulas((current) =>
+      current.map((formula) =>
+        formula.id === id
+          ? { ...formula, status: "Revisada" }
+          : formula
+      )
+    );
+  }
+
+  // Crear orden y actualizar estado
+  function handleOrderCreated() {
+    if (!selectedFormula) return;
+
+    setFormulas((current) =>
+      current.map((formula) =>
+        formula.id === selectedFormula.id
+          ? { ...formula, status: "Orden creada" }
+          : formula
+      )
+    );
+
+    setNextOrderNumber((current) => current + 1);
+    setSelectedFormula(null);
+  }
+
+  return (
+    <div className="space-y-8">
+
+      {/* ENCABEZADO */}
+      <section className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+        <div>
+          <div className="mb-2 flex items-center gap-2 text-sm font-medium text-[#8066CC]">
+            <ClipboardList size={17} />
+            Gestión de plantillas
+          </div>
+
+          <h1 className="text-3xl font-bold tracking-tight text-[#352D4D]">
+            Fabricación
+          </h1>
+
+          <p className="mt-2 text-sm text-[#928AA3]">
+            Gestiona las fórmulas médicas y las órdenes de fabricación.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowForm(true)}
+          className="flex items-center justify-center gap-2 rounded-2xl bg-[#8066CC] px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-[#8066CC]/20 transition hover:-translate-y-0.5 hover:bg-[#7055BC]"
+        >
+          <Plus size={19} />
+          Nueva fórmula
+        </button>
+      </section>
+
+      {/* INDICADORES */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <SummaryCard
+          title="Fórmulas recibidas"
+          value={formulas.length}
+          description="Registros en el sistema"
+          icon={<FileText size={21} />}
+          color="purple"
+        />
+
+        <SummaryCard
+          title="Pendientes de revisión"
+          value={pending}
+          description="Necesitan validación"
+          icon={<Clock3 size={21} />}
+          color="orange"
+        />
+
+        <SummaryCard
+          title="Revisadas"
+          value={reviewed}
+          description="Listas para crear una orden"
+          icon={<CheckCircle2 size={21} />}
+          color="green"
+        />
+
+        <SummaryCard
+          title="Órdenes creadas"
+          value={ordersCreated}
+          description="Órdenes generadas"
+          icon={<ClipboardList size={21} />}
+          color="purple"
+        />
+      </section>
+
+      {/* LISTA DE FÓRMULAS */}
+      <section className="overflow-hidden rounded-3xl border border-[#EEEAF5] bg-white shadow-sm">
+
+        <div className="border-b border-[#F0ECF6] p-5 sm:p-6">
+          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+            <div>
+              <h2 className="text-lg font-bold text-[#352D4D]">
+                Fórmulas médicas
+              </h2>
+
+              <p className="mt-1 text-sm text-[#9891A7]">
+                Consulta y revisa las solicitudes recibidas.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row">
+
+              {/* BUSCADOR */}
+              <div className="relative">
+                <Search
+                  size={18}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-[#A49BB6]"
+                />
+
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Buscar paciente..."
+                  className="w-full rounded-xl border border-[#EEEAF5] bg-[#FCFBFE] py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-[#A48BE8] sm:w-64"
+                />
+              </div>
+
+              {/* FILTROS */}
+              <select
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+                className="rounded-xl border border-[#EEEAF5] bg-[#FCFBFE] px-3 py-2.5 text-sm text-[#625A75] outline-none focus:border-[#A48BE8]"
+              >
+                <option value="Todas">Todos los estados</option>
+                <option value="Pendiente de revisión">
+                  Pendientes
+                </option>
+                <option value="Revisada">Revisadas</option>
+                <option value="Orden creada">Con orden creada</option>
+              </select>
+
+            </div>
+          </div>
+        </div>
+
+        {/* CONTENIDO DE LA LISTA */}
+        {filteredFormulas.length === 0 ? (
+
+          <div className="flex flex-col items-center px-6 py-16 text-center">
+            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-[#F2EDFF] text-[#8066CC]">
+              <FileText size={28} />
+            </div>
+
+            <h3 className="font-semibold text-[#51476B]">
+              {search || filter !== "Todas"
+                ? "No encontramos resultados"
+                : "Todavía no hay fórmulas"}
+            </h3>
+
+            <p className="mt-2 max-w-sm text-sm text-[#9A93A8]">
+              {search || filter !== "Todas"
+                ? "Prueba con otro nombre o cambia el filtro."
+                : "Cuando registres una fórmula médica, aparecerá aquí para su revisión."}
+            </p>
+
+            {!search && filter === "Todas" && (
+              <button
+                onClick={() => setShowForm(true)}
+                className="mt-5 flex items-center gap-2 rounded-xl bg-[#F1ECFF] px-4 py-2.5 text-sm font-semibold text-[#765CBD] transition hover:bg-[#E9E0FF]"
+              >
+                <Plus size={17} />
+                Registrar primera fórmula
+              </button>
+            )}
+          </div>
+
+        ) : (
+
+          <div className="divide-y divide-[#F3F0F7]">
+
+            {filteredFormulas.map((formula) => (
+
+              <div
+                key={formula.id}
+                className="flex flex-col justify-between gap-4 p-5 transition hover:bg-[#FCFBFE] sm:flex-row sm:items-center sm:px-6"
+              >
+
+                {/* DATOS DEL PACIENTE */}
+                <div className="flex min-w-0 items-start gap-4">
+
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F1ECFF] text-[#8066CC]">
+                    <Users size={21} />
+                  </div>
+
+                  <div className="min-w-0">
+                    <h3 className="truncate font-semibold text-[#443A5B]">
+                      {formula.patient}
+                    </h3>
+
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[#9991A8]">
+
+                      <span className="flex items-center gap-1">
+                        <Phone size={13} />
+                        {formula.phone}
+                      </span>
+
+                      <span className="flex items-center gap-1">
+                        <MapPin size={13} />
+                        {formula.city}
+                      </span>
+
+                      <span>{formula.date}</span>
+
+                    </div>
+
+                    <p className="mt-2 flex items-center gap-1.5 truncate text-xs text-[#8066CC]">
+                      <FileText size={13} />
+                      {formula.fileName || "Sin documento adjunto"}
+                    </p>
+                  </div>
+                </div>
+
+                {/* ESTADO Y ACCIONES */}
+                <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+
+                  <span
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                      formula.status === "Orden creada"
+                        ? "bg-[#EEE8FF] text-[#8066CC]"
+                        : formula.status === "Revisada"
+                          ? "bg-[#E7F6EE] text-[#398565]"
+                          : "bg-[#FFF3E7] text-[#BB8248]"
+                    }`}
+                  >
+                    {formula.status}
+                  </span>
+
+                  {formula.status === "Pendiente de revisión" ? (
+
+                    <button
+                      onClick={() => markAsReviewed(formula.id)}
+                      className="flex items-center gap-2 rounded-xl bg-[#F1ECFF] px-3 py-2 text-xs font-semibold text-[#765CBD] transition hover:bg-[#E7DEFF]"
+                    >
+                      <Eye size={15} />
+                      Marcar revisada
+                    </button>
+
+                  ) : formula.status === "Revisada" ? (
+
+                    <button
+                      onClick={() => setSelectedFormula(formula)}
+                      className="flex items-center gap-2 rounded-xl bg-[#EAF6F0] px-3 py-2 text-xs font-semibold text-[#398565] transition hover:bg-[#DDF1E6]"
+                    >
+                      <Plus size={15} />
+                      Crear orden
+                    </button>
+
+                  ) : (
+
+                    <span className="text-xs font-semibold text-[#8066CC]">
+                      Orden generada
+                    </span>
+
+                  )}
+
+                </div>
+              </div>
+
+            ))}
+
+          </div>
+        )}
+      </section>
+
+      {/* PANEL DE NUEVA FÓRMULA */}
+      {showForm && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+
+          <button
+            type="button"
+            aria-label="Cerrar panel"
+            onClick={() => setShowForm(false)}
+            className="absolute inset-0 bg-[#29213B]/35 backdrop-blur-[2px]"
+          />
+
+          <aside className="relative flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
+
+            <div className="flex items-center justify-between border-b border-[#F0ECF6] px-6 py-5">
+              <div>
+                <h2 className="text-xl font-bold text-[#352D4D]">
+                  Nueva fórmula médica
+                </h2>
+
+                <p className="mt-1 text-xs text-[#9891A7]">
+                  Registra los datos del paciente y su documento.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="rounded-xl p-2 text-[#9189A2] transition hover:bg-[#F5F1FA]"
+              >
+                <X size={21} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSubmit}
+              className="flex flex-1 flex-col overflow-y-auto"
+            >
+
+              <div className="flex-1 space-y-6 p-6">
+
+                {/* PACIENTE */}
+                <div>
+                  <div className="mb-4 flex items-center gap-2">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F1ECFF] text-[#8066CC]">
+                      <Users size={16} />
+                    </div>
+
+                    <h3 className="font-semibold text-[#51476B]">
+                      Información del paciente
+                    </h3>
+                  </div>
+
+                  <div className="space-y-4">
+
+                    <FormField label="Nombre completo" required>
+                      <input
+                        required
+                        value={patient}
+                        onChange={(e) => setPatient(e.target.value)}
+                        placeholder="Nombre y apellidos"
+                        className="form-input"
+                      />
+                    </FormField>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+
+                      <FormField label="Teléfono" required>
+                        <input
+                          required
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          placeholder="300 000 0000"
+                          className="form-input"
+                        />
+                      </FormField>
+
+                      <FormField label="Ciudad" required>
+                        <input
+                          required
+                          value={city}
+                          onChange={(e) => setCity(e.target.value)}
+                          placeholder="Bogotá"
+                          className="form-input"
+                        />
+                      </FormField>
+
+                    </div>
+                  </div>
+                </div>
+
+                {/* DOCUMENTO MÉDICO */}
+                <div className="border-t border-[#F0ECF6] pt-6">
+
+                  <div className="mb-4 flex items-center gap-2">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#EAF6F0] text-[#549878]">
+                      <FileText size={16} />
+                    </div>
+
+                    <h3 className="font-semibold text-[#51476B]">
+                      Fórmula médica
+                    </h3>
+                  </div>
+
+                  <label className="flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed border-[#DCD3EF] bg-[#FBFAFE] px-5 py-8 text-center transition hover:border-[#A48BE8] hover:bg-[#F8F5FF]">
+
+                    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F0EAFF] text-[#8066CC]">
+                      <UploadCloud size={23} />
+                    </div>
+
+                    <span className="text-sm font-semibold text-[#625477]">
+                      {fileName || "Adjuntar fórmula médica"}
+                    </span>
+
+                    <span className="mt-1 text-xs text-[#A49BB6]">
+                      Selecciona una imagen o documento
+                    </span>
+
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      className="hidden"
+                      onChange={(e) =>
+                        setFileName(e.target.files?.[0]?.name || "")
+                      }
+                    />
+
+                  </label>
+
+                  <p className="mt-2 text-xs leading-relaxed text-[#A49BB6]">
+                    En esta primera versión solo registramos el nombre del
+                    archivo. La carga segura del documento se conectará
+                    posteriormente.
+                  </p>
+                </div>
+
+                {/* OBSERVACIONES */}
+                <div>
+                  <FormField label="Observaciones">
+                    <textarea
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      rows={3}
+                      placeholder="Indicaciones adicionales o notas de recepción..."
+                      className="form-input resize-none"
+                    />
+                  </FormField>
+                </div>
+
+                <div className="rounded-2xl bg-[#F5F1FF] p-4">
+                  <p className="text-sm font-semibold text-[#66528F]">
+                    ¿Qué sigue?
+                  </p>
+
+                  <p className="mt-1 text-xs leading-relaxed text-[#8E80AC]">
+                    Al guardar, la fórmula quedará pendiente de revisión.
+                    Cuando sea validada, podrás continuar con la creación
+                    de la orden de fabricación.
+                  </p>
+                </div>
+
+              </div>
+
+              <div className="flex gap-3 border-t border-[#F0ECF6] p-5">
+
+                <button
+                  type="button"
+                  onClick={() => setShowForm(false)}
+                  className="flex-1 rounded-xl border border-[#EAE5F1] px-4 py-3 text-sm font-semibold text-[#81788F] transition hover:bg-[#F9F7FC]"
+                >
+                  Cancelar
+                </button>
+
+                <button
+                  type="submit"
+                  className="flex-1 rounded-xl bg-[#8066CC] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-[#8066CC]/20 transition hover:bg-[#7055BC]"
+                >
+                  Guardar fórmula
+                </button>
+
+              </div>
+            </form>
+          </aside>
+        </div>
+      )}
+
+      {/* PANEL DE CREACIÓN DE ORDEN */}
+      {selectedFormula && (
+        <OrderForm
+          formula={selectedFormula}
+          orderNumber={String(nextOrderNumber).padStart(6, "0")}
+          onClose={() => setSelectedFormula(null)}
+          onCreated={handleOrderCreated}
+        />
+      )}
+
+    </div>
+  );
+}
+
+// TARJETAS DE RESUMEN
+function SummaryCard({
+  title,
+  value,
+  description,
+  icon,
+  color,
+}: {
+  title: string;
+  value: number;
+  description: string;
+  icon: React.ReactNode;
+  color: "purple" | "orange" | "green";
+}) {
+  const styles = {
+    purple: "bg-[#F1ECFF] text-[#8066CC]",
+    orange: "bg-[#FFF3E7] text-[#C28A4E]",
+    green: "bg-[#EAF6F0] text-[#549878]",
+  };
+
+  return (
+    <div className="rounded-3xl border border-[#EEEAF5] bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md">
+
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-medium text-[#928AA3]">
+          {title}
+        </p>
+
+        <div className={`rounded-xl p-2.5 ${styles[color]}`}>
+          {icon}
+        </div>
+      </div>
+
+      <p className="mt-4 text-3xl font-bold tracking-tight text-[#352D4D]">
+        {value.toString().padStart(2, "0")}
+      </p>
+
+      <p className="mt-1 text-xs text-[#A49BB6]">
+        {description}
+      </p>
+
+    </div>
+  );
+}
+
+// CAMPOS DE FORMULARIO
+function FormField({
+  label,
+  required,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="block space-y-2">
+
+      <span className="text-xs font-semibold text-[#706780]">
+        {label}{" "}
+        {required && (
+          <span className="text-[#D47791]">*</span>
+        )}
+      </span>
+
+      {children}
+
+    </label>
+  );
+}
