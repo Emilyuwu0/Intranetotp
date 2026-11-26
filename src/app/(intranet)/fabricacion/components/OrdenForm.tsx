@@ -1,9 +1,10 @@
 
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { jsPDF } from "jspdf";
 import { X, Plus, Trash2, FileDown } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
 type FormulaData = {
   patient: string;
@@ -21,9 +22,10 @@ type Pair = {
 
 type Props = {
   formula: FormulaData;
-  orderNumber: string;
+  formulaId?: string | number;
+  orderNumber?: string;
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (orderNumber: string) => void;
 };
 
 const emptyPair: Pair = {
@@ -51,7 +53,7 @@ const today = () => {
 
 export default function OrderForm({
   formula,
-  orderNumber,
+  formulaId,
   onClose,
   onCreated,
 }: Props) {
@@ -63,6 +65,9 @@ export default function OrderForm({
   const [shipping, setShipping] = useState("0");
   const [responsible, setResponsible] = useState("");
   const [pairs, setPairs] = useState<Pair[]>([{ ...emptyPair }]);
+
+  const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
   const subtotal = pairs.reduce(
     (sum, pair) => sum + (Number(pair.price) || 0),
@@ -89,16 +94,18 @@ export default function OrderForm({
     setPairs((current) => current.filter((_, i) => i !== index));
   }
 
-  function generatePDF(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  // ==========================================
+  // GENERAR PDF
+  // ==========================================
 
+  function generatePDF(orderNumber: string) {
     const doc = new jsPDF();
     const pageWidth = doc.internal.pageSize.getWidth();
     const margin = 16;
     let y = 18;
 
     const addLine = () => {
-      doc.setDrawColor(225, 220, 237);
+      doc.setDrawColor(220, 235, 244);
       doc.line(margin, y, pageWidth - margin, y);
       y += 8;
     };
@@ -106,12 +113,13 @@ export default function OrderForm({
     // Encabezado de la empresa
     doc.setFont("helvetica", "bold");
     doc.setFontSize(15);
-    doc.setTextColor(75, 59, 112);
+    doc.setTextColor(22, 143, 218);
     doc.text("ORTOPEDICOS Y SALUD SAS", margin, y);
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
-    doc.setTextColor(90, 85, 100);
+    doc.setTextColor(100, 115, 125);
+
     y += 6;
     doc.text("NIT 901633467-0", margin, y);
     y += 5;
@@ -128,7 +136,7 @@ export default function OrderForm({
 
     doc.setFont("helvetica", "bold");
     doc.setFontSize(14);
-    doc.setTextColor(75, 59, 112);
+    doc.setTextColor(22, 143, 218);
     doc.text("ORDEN DE FABRICACION", margin, y);
 
     doc.setFontSize(11);
@@ -141,30 +149,35 @@ export default function OrderForm({
 
     // Datos del cliente
     doc.setFontSize(10);
-    doc.setTextColor(50, 45, 65);
+    doc.setTextColor(38, 55, 70);
     doc.setFont("helvetica", "bold");
     doc.text("DATOS DEL CLIENTE", margin, y);
     y += 7;
 
     doc.setFont("helvetica", "normal");
+
     const leftX = margin;
     const rightX = 108;
 
     doc.text(`Cliente: ${formula.patient}`, leftX, y);
     doc.text(`Telefono: ${formula.phone}`, rightX, y);
     y += 7;
-    doc.text(`Cedula / NIT: ${documentNumber || "No registrado"}`, leftX, y);
-    doc.text(`Ciudad: ${formula.city}`, rightX, y);
-    y += 7;
-    doc.text(`Direccion: ${address || "No registrada"}`, leftX, y);
-    y += 7;
-    doc.text(`Correo: ${email || "No registrado"}`, leftX, y);
-    y += 7;
+
     doc.text(
-      `Fecha elaboracion: ${elaborationDate}`,
+      `Cedula / NIT: ${documentNumber || "No registrado"}`,
       leftX,
       y
     );
+    doc.text(`Ciudad: ${formula.city}`, rightX, y);
+    y += 7;
+
+    doc.text(`Direccion: ${address || "No registrada"}`, leftX, y);
+    y += 7;
+
+    doc.text(`Correo: ${email || "No registrado"}`, leftX, y);
+    y += 7;
+
+    doc.text(`Fecha elaboracion: ${elaborationDate}`, leftX, y);
     doc.text(
       `Fecha de entrega: ${deliveryDate || "Por definir"}`,
       rightX,
@@ -174,16 +187,18 @@ export default function OrderForm({
     y += 12;
     addLine();
 
-    // Tabla de productos
+    // Productos
     doc.setFont("helvetica", "bold");
     doc.text("CANT.", margin, y);
     doc.text("PRODUCTO / ESPECIFICACIONES", 34, y);
-    doc.text("PRECIO", pageWidth - margin, y, { align: "right" });
-    y += 7;
+    doc.text("PRECIO", pageWidth - margin, y, {
+      align: "right",
+    });
 
+    y += 7;
     doc.setFont("helvetica", "normal");
 
-    pairs.forEach((pair, index) => {
+    pairs.forEach((pair) => {
       if (y > 245) {
         doc.addPage();
         y = 20;
@@ -198,13 +213,17 @@ export default function OrderForm({
 
       doc.text("1 par", margin, y);
       doc.text(description[0], 34, y);
-      doc.text(money(Number(pair.price) || 0), pageWidth - margin, y, {
-        align: "right",
-      });
+
+      doc.text(
+        money(Number(pair.price) || 0),
+        pageWidth - margin,
+        y,
+        { align: "right" }
+      );
 
       y += 5;
       doc.setFontSize(8);
-      doc.setTextColor(110, 104, 120);
+      doc.setTextColor(100, 115, 125);
 
       description.slice(1).forEach((line) => {
         const wrapped = doc.splitTextToSize(line, 115);
@@ -213,7 +232,7 @@ export default function OrderForm({
       });
 
       doc.setFontSize(10);
-      doc.setTextColor(50, 45, 65);
+      doc.setTextColor(38, 55, 70);
       y += 5;
     });
 
@@ -222,6 +241,7 @@ export default function OrderForm({
 
     // Totales
     doc.setFont("helvetica", "normal");
+
     doc.text("Subtotal:", 125, y);
     doc.text(money(subtotal), pageWidth - margin, y, {
       align: "right",
@@ -229,14 +249,18 @@ export default function OrderForm({
     y += 7;
 
     doc.text("Envio:", 125, y);
-    doc.text(money(Number(shipping) || 0), pageWidth - margin, y, {
-      align: "right",
-    });
+    doc.text(
+      money(Number(shipping) || 0),
+      pageWidth - margin,
+      y,
+      { align: "right" }
+    );
     y += 8;
 
     doc.setFont("helvetica", "bold");
     doc.setFontSize(12);
-    doc.setTextColor(75, 59, 112);
+    doc.setTextColor(86, 143, 29);
+
     doc.text("TOTAL:", 125, y);
     doc.text(money(total), pageWidth - margin, y, {
       align: "right",
@@ -249,9 +273,10 @@ export default function OrderForm({
       y = 20;
     }
 
+    // Responsable
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10);
-    doc.setTextColor(50, 45, 65);
+    doc.setTextColor(38, 55, 70);
     doc.text("RESPONSABLE", margin, y);
     y += 6;
 
@@ -259,16 +284,27 @@ export default function OrderForm({
     doc.text(responsible || "Por asignar", margin, y);
     y += 12;
 
+    // Tiempo estimado
+    if (y > 255) {
+      doc.addPage();
+      y = 20;
+    }
+
     doc.setFont("helvetica", "bold");
     doc.text("TIEMPO ESTIMADO DE ELABORACION", margin, y);
     y += 6;
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
+
     const note =
       "La fabricacion de las plantillas ortopedicas tiene un tiempo aproximado de 10 a 12 dias habiles. Cada par es elaborado cuidadosamente segun las especificaciones solicitadas, con el objetivo de garantizar un producto bien terminado y adecuado para su uso.";
 
-    const noteLines = doc.splitTextToSize(note, pageWidth - margin * 2);
+    const noteLines = doc.splitTextToSize(
+      note,
+      pageWidth - margin * 2
+    );
+
     doc.text(noteLines, margin, y);
 
     const safeName = formula.patient
@@ -278,8 +314,108 @@ export default function OrderForm({
       .replace(/^-|-$/g, "");
 
     doc.save(`ORDEN-${orderNumber}-${safeName}.pdf`);
+  }
 
-    onCreated();
+  // ==========================================
+  // GUARDAR ORDEN Y GENERAR PDF
+  // ==========================================
+
+  async function generatePDFHandler(
+    event: FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+
+    if (saving) return;
+
+    setErrorMessage("");
+
+    if (!formulaId) {
+      setErrorMessage("No se encontró el identificador de la fórmula médica.");
+      return;
+    }
+
+    if (pairs.length === 0) {
+      setErrorMessage("Agrega al menos un producto.");
+      return;
+    }
+
+    setSaving(true);
+
+    let savedOrderNumber = "";
+
+    try {
+      const supabase = createClient();
+
+      // Verificar sesión
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError || !user) {
+        throw new Error(
+          "Tu sesión no está activa. Inicia sesión nuevamente."
+        );
+      }
+
+      // Llamar a la función SQL
+      const { data, error } = await supabase.rpc(
+        "create_manufacturing_order",
+        {
+          p_formula_id: formulaId,
+          p_delivery_date: deliveryDate || null,
+          p_shipping: Number(shipping) || 0,
+          p_responsible: responsible.trim() || null,
+          p_subtotal: subtotal,
+          p_total: total,
+          p_items: pairs.map((pair) => ({
+            product: pair.product.trim(),
+            material: pair.material.trim(),
+            size: pair.size.trim(),
+            instructions: pair.instructions.trim(),
+            price: Number(pair.price) || 0,
+          })),
+        }
+      );
+
+      if (error) throw error;
+
+      const result = Array.isArray(data) ? data[0] : data;
+
+      if (!result?.created_order_number) {
+        throw new Error(
+          "La orden se guardó, pero Supabase no devolvió el consecutivo."
+        );
+      }
+
+      savedOrderNumber = String(result.created_order_number);
+
+      // Generar PDF con el consecutivo real
+      generatePDF(savedOrderNumber);
+
+      // Avisar al componente padre
+      onCreated(savedOrderNumber);
+    } catch (error: unknown) {
+      console.error("ERROR CREANDO ORDEN:", error);
+
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Ocurrió un error inesperado.";
+
+      if (savedOrderNumber) {
+        // La orden ya existe en Supabase.
+        onCreated(savedOrderNumber);
+
+        setErrorMessage(
+          `La orden ${savedOrderNumber} se guardó, pero ocurrió un error al generar el PDF: ${message}`
+        );
+      } else {
+        setErrorMessage(message);
+      }
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -288,19 +424,26 @@ export default function OrderForm({
         type="button"
         aria-label="Cerrar formulario"
         onClick={onClose}
-        className="absolute inset-0 bg-[#29213B]/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-[#17354A]/40 backdrop-blur-sm"
       />
 
       <aside className="relative flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
-        <header className="flex items-center justify-between border-b border-[#F0ECF6] px-6 py-5">
+        {/* ENCABEZADO */}
+        <header className="flex items-center justify-between border-b border-[#E7EEF3] px-6 py-5">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#8066CC]">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#168FDA]">
               Nueva orden
             </p>
-            <h2 className="mt-1 text-xl font-bold text-[#352D4D]">
-              Orden {orderNumber}
+
+            <h2 className="mt-1 text-xl font-bold text-[#263746]">
+              Orden de fabricación
             </h2>
-            <p className="mt-1 text-xs text-[#9891A7]">
+
+            <p className="mt-1 text-xs text-[#82909C]">
+              El consecutivo se asignará al guardar.
+            </p>
+
+            <p className="mt-1 text-xs text-[#82909C]">
               Paciente: {formula.patient}
             </p>
           </div>
@@ -308,19 +451,27 @@ export default function OrderForm({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl p-2 text-[#9189A2] hover:bg-[#F5F1FA]"
+            disabled={saving}
+            className="rounded-xl p-2 text-[#82909C] transition hover:bg-[#E8F7FF] hover:text-[#168FDA] disabled:opacity-40"
           >
             <X size={21} />
           </button>
         </header>
 
         <form
-          onSubmit={generatePDF}
+          onSubmit={generatePDFHandler}
           className="flex min-h-0 flex-1 flex-col"
         >
           <div className="flex-1 space-y-6 overflow-y-auto p-6">
+            {errorMessage && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {errorMessage}
+              </div>
+            )}
+
+            {/* DATOS DEL CLIENTE */}
             <section className="space-y-4">
-              <h3 className="font-semibold text-[#51476B]">
+              <h3 className="font-semibold text-[#263746]">
                 Datos del cliente
               </h3>
 
@@ -329,7 +480,7 @@ export default function OrderForm({
                   <input
                     value={formula.patient}
                     readOnly
-                    className="order-input bg-[#F8F6FC]"
+                    className="order-input bg-[#F7FAFC]"
                   />
                 </Field>
 
@@ -337,7 +488,7 @@ export default function OrderForm({
                   <input
                     value={formula.phone}
                     readOnly
-                    className="order-input bg-[#F8F6FC]"
+                    className="order-input bg-[#F7FAFC]"
                   />
                 </Field>
 
@@ -354,7 +505,7 @@ export default function OrderForm({
                   <input
                     value={formula.city}
                     readOnly
-                    className="order-input bg-[#F8F6FC]"
+                    className="order-input bg-[#F7FAFC]"
                   />
                 </Field>
 
@@ -382,7 +533,7 @@ export default function OrderForm({
                     type="date"
                     value={elaborationDate}
                     readOnly
-                    className="order-input bg-[#F8F6FC]"
+                    className="order-input bg-[#F7FAFC]"
                   />
                 </Field>
 
@@ -399,13 +550,15 @@ export default function OrderForm({
               </div>
             </section>
 
-            <section className="space-y-4 border-t border-[#F0ECF6] pt-6">
+            {/* PRODUCTOS */}
+            <section className="space-y-4 border-t border-[#E7EEF3] pt-6">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="font-semibold text-[#51476B]">
+                  <h3 className="font-semibold text-[#263746]">
                     Productos de fabricación
                   </h3>
-                  <p className="mt-1 text-xs text-[#9891A7]">
+
+                  <p className="mt-1 text-xs text-[#82909C]">
                     Cada par tendrá sus propias especificaciones.
                   </p>
                 </div>
@@ -414,7 +567,7 @@ export default function OrderForm({
                   <button
                     type="button"
                     onClick={addPair}
-                    className="flex shrink-0 items-center gap-1.5 rounded-xl bg-[#F1ECFF] px-3 py-2 text-xs font-semibold text-[#765CBD] hover:bg-[#E7DEFF]"
+                    className="flex shrink-0 items-center gap-1.5 rounded-xl bg-[#E8F7FF] px-3 py-2 text-xs font-semibold text-[#168FDA] transition hover:bg-[#DDF2FC]"
                   >
                     <Plus size={15} />
                     Agregar par
@@ -425,10 +578,10 @@ export default function OrderForm({
               {pairs.map((pair, index) => (
                 <div
                   key={index}
-                  className="space-y-4 rounded-2xl border border-[#EEEAF5] bg-[#FCFBFE] p-4"
+                  className="space-y-4 rounded-2xl border border-[#E7EEF3] bg-[#F7FAFC] p-4"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-sm font-bold text-[#8066CC]">
+                    <span className="text-sm font-bold text-[#168FDA]">
                       Par {index + 1}
                     </span>
 
@@ -436,7 +589,7 @@ export default function OrderForm({
                       <button
                         type="button"
                         onClick={() => removePair(index)}
-                        className="rounded-lg p-2 text-[#C17B89] hover:bg-red-50"
+                        className="rounded-lg p-2 text-[#C17B89] transition hover:bg-red-50"
                         aria-label={`Eliminar par ${index + 1}`}
                       >
                         <Trash2 size={16} />
@@ -510,6 +663,7 @@ export default function OrderForm({
               ))}
             </section>
 
+            {/* ENVÍO Y RESPONSABLE */}
             <section className="grid gap-3 sm:grid-cols-2">
               <Field label="Valor del envío">
                 <input
@@ -531,38 +685,48 @@ export default function OrderForm({
               </Field>
             </section>
 
-            <section className="rounded-2xl bg-[#F5F1FF] p-4">
-              <div className="flex justify-between text-sm text-[#766B8E]">
-                <span>Subtotal ({pairs.length} par{pairs.length > 1 ? "es" : ""})</span>
+            {/* RESUMEN */}
+            <section className="rounded-2xl border border-[#DDF2FC] bg-[#E8F7FF] p-4">
+              <div className="flex justify-between text-sm text-[#52758A]">
+                <span>
+                  Subtotal ({pairs.length} par
+                  {pairs.length > 1 ? "es" : ""})
+                </span>
                 <span>{money(subtotal)}</span>
               </div>
-              <div className="mt-2 flex justify-between text-sm text-[#766B8E]">
+
+              <div className="mt-2 flex justify-between text-sm text-[#52758A]">
                 <span>Envío</span>
                 <span>{money(Number(shipping) || 0)}</span>
               </div>
-              <div className="my-3 border-t border-[#DED5F0]" />
-              <div className="flex justify-between font-bold text-[#51436F]">
+
+              <div className="my-3 border-t border-[#C5E6F7]" />
+
+              <div className="flex justify-between font-bold text-[#568F1D]">
                 <span>Total de la orden</span>
                 <span>{money(total)}</span>
               </div>
             </section>
           </div>
 
-          <footer className="flex gap-3 border-t border-[#F0ECF6] p-5">
+          {/* ACCIONES */}
+          <footer className="flex gap-3 border-t border-[#E7EEF3] bg-white p-5">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 rounded-xl border border-[#EAE5F1] px-4 py-3 text-sm font-semibold text-[#81788F] hover:bg-[#F9F7FC]"
+              disabled={saving}
+              className="flex-1 rounded-xl border border-[#E7EEF3] px-4 py-3 text-sm font-semibold text-[#82909C] transition hover:bg-[#F7FAFC] disabled:opacity-50"
             >
               Cancelar
             </button>
 
             <button
               type="submit"
-              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#8066CC] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-[#8066CC]/20 hover:bg-[#7055BC]"
+              disabled={saving}
+              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#3FB9FE] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-[#3FB9FE]/20 transition hover:bg-[#168FDA] disabled:cursor-not-allowed disabled:opacity-60"
             >
               <FileDown size={17} />
-              Generar PDF
+              {saving ? "Guardando orden..." : "Guardar y generar PDF"}
             </button>
           </footer>
         </form>
@@ -576,11 +740,11 @@ function Field({
   children,
 }: {
   label: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <label className="block space-y-2">
-      <span className="text-xs font-semibold text-[#706780]">
+      <span className="text-xs font-semibold text-[#526675]">
         {label}
       </span>
       {children}

@@ -7,7 +7,7 @@ export default function IntranetLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <div className="flex min-h-screen bg-[#F8F6FF]">
+    <div className="flex min-h-screen bg-[#F7FAFC]">
       <Sidebar />
 
       <main className="min-w-0 flex-1 overflow-x-hidden p-5 md:p-8">

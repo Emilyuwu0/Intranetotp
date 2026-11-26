@@ -38,11 +38,11 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#F8F6FF] p-5">
-      <div className="w-full max-w-md rounded-3xl border border-[#EEEAF5] bg-white p-8 shadow-xl shadow-[#8066CC]/10">
+    <main className="flex min-h-screen items-center justify-center bg-[#F7FAFC] p-5">
+      <div className="w-full max-w-md rounded-3xl border border-[#EEEAF5] bg-white p-8 shadow-xl shadow-[#3FB9FE]/10">
 
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#F1ECFF] text-[#8066CC]">
+          <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#E8F7FF] text-[#3FB9FE]">
             <LockKeyhole size={30} />
           </div>
 
@@ -74,7 +74,7 @@ export default function LoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="empleado@ortopedicos.co"
-                className="w-full rounded-xl border border-[#EEEAF5] bg-[#FCFBFE] py-3 pl-10 pr-4 text-sm text-[#51476B] outline-none transition focus:border-[#A48BE8]"
+                className="w-full rounded-xl border border-[#EEEAF5] bg-[#FCFBFE] py-3 pl-10 pr-4 text-sm text-[#51476B] outline-none transition focus:border-[#3FB9FE]"
               />
             </div>
           </div>
@@ -96,7 +96,7 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Ingresa tu contraseña"
-                className="w-full rounded-xl border border-[#EEEAF5] bg-[#FCFBFE] py-3 pl-10 pr-4 text-sm text-[#51476B] outline-none transition focus:border-[#A48BE8]"
+                className="w-full rounded-xl border border-[#EEEAF5] bg-[#FCFBFE] py-3 pl-10 pr-4 text-sm text-[#51476B] outline-none transition focus:border-[#3FB9FE]"
               />
             </div>
           </div>
@@ -110,7 +110,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#8066CC] px-4 py-3.5 text-sm font-semibold text-white shadow-lg shadow-[#8066CC]/20 transition hover:bg-[#7055BC] disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#3FB9FE] px-4 py-3.5 text-sm font-semibold text-white shadow-lg shadow-[#3FB9FE]/20 transition hover:bg-[#168FDA] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {loading ? (
               <>

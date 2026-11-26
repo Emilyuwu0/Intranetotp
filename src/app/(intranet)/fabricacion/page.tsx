@@ -60,7 +60,7 @@ export default function FabricacionPage() {
   const [selectedFormula, setSelectedFormula] =
     useState<Formula | null>(null);
 
-  const [nextOrderNumber, setNextOrderNumber] = useState(1);
+ const [nextOrderNumber, setNextOrderNumber] = useState(1); 
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -512,7 +512,7 @@ export default function FabricacionPage() {
 
       <section className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
         <div>
-          <div className="mb-2 flex items-center gap-2 text-sm font-medium text-[#8066CC]">
+          <div className="mb-2 flex items-center gap-2 text-sm font-medium text-[#3FB9FE]">
             <ClipboardList size={17} />
             Gestión de plantillas
           </div>
@@ -533,7 +533,7 @@ export default function FabricacionPage() {
             setSuccessMessage("");
             setShowForm(true);
           }}
-          className="flex items-center justify-center gap-2 rounded-2xl bg-[#8066CC] px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-[#8066CC]/20 transition hover:-translate-y-0.5 hover:bg-[#7055BC]"
+          className="flex items-center justify-center gap-2 rounded-2xl bg-[#3FB9FE] px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-[#3FB9FE]/20 transition hover:-translate-y-0.5 hover:bg-[#168FDA]"
         >
           <Plus size={19} />
           Nueva fórmula
@@ -562,7 +562,7 @@ export default function FabricacionPage() {
           value={formulas.length}
           description="Registros en el sistema"
           icon={<FileText size={21} />}
-          color="purple"
+          color="blue"
         />
 
         <SummaryCard
@@ -586,7 +586,7 @@ export default function FabricacionPage() {
           value={ordersCreated}
           description="Órdenes generadas"
           icon={<ClipboardList size={21} />}
-          color="purple"
+          color="blue"
         />
       </section>
 
@@ -616,14 +616,14 @@ export default function FabricacionPage() {
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Buscar paciente..."
-                  className="w-full rounded-xl border border-[#EEEAF5] bg-[#FCFBFE] py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-[#A48BE8] sm:w-64"
+                  className="w-full rounded-xl border border-[#EEEAF5] bg-[#FCFBFE] py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-[#3FB9FE] sm:w-64"
                 />
               </div>
 
               <select
                 value={filter}
                 onChange={(event) => setFilter(event.target.value)}
-                className="rounded-xl border border-[#EEEAF5] bg-[#FCFBFE] px-3 py-2.5 text-sm text-[#625A75] outline-none focus:border-[#A48BE8]"
+                className="rounded-xl border border-[#EEEAF5] bg-[#FCFBFE] px-3 py-2.5 text-sm text-[#625A75] outline-none focus:border-[#3FB9FE]"
               >
                 <option value="Todas">Todos los estados</option>
                 <option value="Pendiente de revisión">Pendientes</option>
@@ -640,7 +640,7 @@ export default function FabricacionPage() {
           </div>
         ) : filteredFormulas.length === 0 ? (
           <div className="flex flex-col items-center px-6 py-16 text-center">
-            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-[#F2EDFF] text-[#8066CC]">
+            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-[#E8F7FF] text-[#3FB9FE]">
               <FileText size={28} />
             </div>
 
@@ -659,7 +659,7 @@ export default function FabricacionPage() {
             {!search && filter === "Todas" && (
               <button
                 onClick={() => setShowForm(true)}
-                className="mt-5 flex items-center gap-2 rounded-xl bg-[#F1ECFF] px-4 py-2.5 text-sm font-semibold text-[#765CBD] transition hover:bg-[#E9E0FF]"
+                className="mt-5 flex items-center gap-2 rounded-xl bg-[#E8F7FF] px-4 py-2.5 text-sm font-semibold text-[#168FDA] transition hover:bg-[#E8F7FF]"
               >
                 <Plus size={17} />
                 Registrar primera fórmula
@@ -674,7 +674,7 @@ export default function FabricacionPage() {
                 className="flex flex-col justify-between gap-4 p-5 transition hover:bg-[#FCFBFE] sm:flex-row sm:items-center sm:px-6"
               >
                 <div className="flex min-w-0 items-start gap-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F1ECFF] text-[#8066CC]">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#E8F7FF] text-[#3FB9FE]">
                     <Users size={21} />
                   </div>
 
@@ -697,7 +697,7 @@ export default function FabricacionPage() {
                       <span>{formula.date}</span>
                     </div>
 
-                    <p className="mt-2 flex items-center gap-1.5 truncate text-xs text-[#8066CC]">
+                    <p className="mt-2 flex items-center gap-1.5 truncate text-xs text-[#3FB9FE]">
                       <FileText size={13} />
                       {formula.fileName || "Sin documento adjunto"}
                     </p>
@@ -708,7 +708,7 @@ export default function FabricacionPage() {
                   <span
                     className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
                       formula.status === "Orden creada"
-                        ? "bg-[#EEE8FF] text-[#8066CC]"
+                        ? "bg-[#E8EDFF] text-[#2e95cf]"
                         : formula.status === "Revisada"
                           ? "bg-[#E7F6EE] text-[#398565]"
                           : "bg-[#FFF3E7] text-[#BB8248]"
@@ -721,7 +721,7 @@ export default function FabricacionPage() {
                     <button
                       disabled={reviewingId === formula.dbId}
                       onClick={() => markAsReviewed(formula)}
-                      className="flex items-center gap-2 rounded-xl bg-[#F1ECFF] px-3 py-2 text-xs font-semibold text-[#765CBD] transition hover:bg-[#E7DEFF] disabled:opacity-50"
+                      className="flex items-center gap-2 rounded-xl bg-[#E8F7FF] px-3 py-2 text-xs font-semibold text-[#168FDA] transition hover:bg-[#E8F7FF] disabled:opacity-50"
                     >
                       <Eye size={15} />
                       {reviewingId === formula.dbId
@@ -731,13 +731,13 @@ export default function FabricacionPage() {
                   ) : formula.status === "Revisada" ? (
                     <button
                       onClick={() => setSelectedFormula(formula)}
-                      className="flex items-center gap-2 rounded-xl bg-[#EAF6F0] px-3 py-2 text-xs font-semibold text-[#398565] transition hover:bg-[#DDF1E6]"
+                      className="flex cursor-pointer items-center gap-2 rounded-xl bg-[#EAF6F0] px-3 py-2 text-xs font-semibold text-[#398565] transition hover:bg-[#DDF1E6]"
                     >
                       <Plus size={15} />
                       Crear orden
                     </button>
                   ) : (
-                    <span className="text-xs font-semibold text-[#8066CC]">
+                    <span className="text-xs font-semibold text-[#2e95cf]">
                       Orden generada
                     </span>
                   )}
@@ -789,7 +789,7 @@ export default function FabricacionPage() {
 
                 <div>
                   <div className="mb-4 flex items-center gap-2">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F1ECFF] text-[#8066CC]">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E8F7FF] text-[#3FB9FE]">
                       <Users size={16} />
                     </div>
 
@@ -846,8 +846,8 @@ export default function FabricacionPage() {
                     </h3>
                   </div>
 
-                  <label className="flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed border-[#DCD3EF] bg-[#FBFAFE] px-5 py-8 text-center transition hover:border-[#A48BE8] hover:bg-[#F8F5FF]">
-                    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F0EAFF] text-[#8066CC]">
+                  <label className="flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed border-[#D3E5EF] bg-[#FBFAFE] px-5 py-8 text-center transition hover:border-[#3FB9FE] hover:bg-[#E8F5FF]">
+                    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E8F7FF] text-[#3FB9FE]">
                       <UploadCloud size={23} />
                     </div>
 
@@ -890,12 +890,12 @@ export default function FabricacionPage() {
                   </FormField>
                 </div>
 
-                <div className="rounded-2xl bg-[#F5F1FF] p-4">
-                  <p className="text-sm font-semibold text-[#66528F]">
+                <div className="rounded-2xl bg-[#F1FCFF] p-4">
+                  <p className="text-sm font-semibold text-[#5B718A]">
                     ¿Qué sigue?
                   </p>
 
-                  <p className="mt-1 text-xs leading-relaxed text-[#8E80AC]">
+                  <p className="mt-1 text-xs leading-relaxed text-[#5B718A]">
                     Al guardar, la fórmula quedará pendiente de revisión.
                     Cuando sea validada, podrás continuar con la creación
                     de la orden de fabricación.
@@ -918,7 +918,7 @@ export default function FabricacionPage() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex-1 rounded-xl bg-[#8066CC] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-[#8066CC]/20 transition hover:bg-[#7055BC] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex-1 rounded-xl bg-[#3FB9FE] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-[#3FB9FE]/20 transition hover:bg-[#168FDA] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {saving ? "Guardando..." : "Guardar fórmula"}
                 </button>
@@ -930,14 +930,14 @@ export default function FabricacionPage() {
 
       {/* PANEL DE CREACIÓN DE ORDEN */}
 
-      {selectedFormula && (
-        <OrderForm
-          formula={selectedFormula}
-          orderNumber={String(nextOrderNumber).padStart(6, "0")}
-          onClose={() => setSelectedFormula(null)}
-          onCreated={handleOrderCreated}
-        />
-      )}
+    {selectedFormula && (
+  <OrderForm
+    formula={selectedFormula}
+    formulaId={selectedFormula.dbId}
+    onClose={() => setSelectedFormula(null)}
+    onCreated={handleOrderCreated}
+  />
+)}
     </div>
   );
 }
@@ -957,13 +957,13 @@ function SummaryCard({
   value: number;
   description: string;
   icon: ReactNode;
-  color: "purple" | "orange" | "green";
+color: "blue" | "orange" | "green";
 }) {
-  const styles = {
-    purple: "bg-[#F1ECFF] text-[#8066CC]",
-    orange: "bg-[#FFF3E7] text-[#C28A4E]",
-    green: "bg-[#EAF6F0] text-[#549878]",
-  };
+const styles = {
+  blue: "bg-[#E8F7FF] text-[#168FDA]",
+  orange: "bg-[#FFF3E7] text-[#C28A4E]",
+  green: "bg-[#F1FBE7] text-[#69B51E]",
+};
 
   return (
     <div className="rounded-3xl border border-[#EEEAF5] bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md">

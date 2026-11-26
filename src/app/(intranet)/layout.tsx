@@ -7,7 +7,7 @@ export default function IntranetLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <div className="flex min-h-screen bg-[#F8F6FF]">
+    <div className="flex min-h-screen bg-[#F7FAFC]">
 
       {/* MENÚ LATERAL */}
       <Sidebar />
