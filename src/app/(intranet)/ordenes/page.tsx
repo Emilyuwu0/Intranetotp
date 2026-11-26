@@ -1,8 +1,17 @@
 
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+
 import { createClient } from "../../../lib/subpbase/client";
+
 import {
   Search,
   RefreshCw,
@@ -10,7 +19,6 @@ import {
   Clock3,
   Factory,
   CheckCircle2,
-  Truck,
   Eye,
   X,
   Package,
@@ -18,7 +26,6 @@ import {
   MapPin,
   Phone,
   CalendarDays,
-  Wallet,
   ChevronDown,
   AlertCircle,
 } from "lucide-react";
@@ -82,11 +89,11 @@ const statuses: OrderStatus[] = [
 
 const statusStyles: Record<OrderStatus, string> = {
   "Pendiente de fabricación":
-    "bg-[#FFF3E2] text-[#C38B3E]",
+    "bg-[#FFF3E2] text-[#C28A3E]",
   "En fabricación":
-    "bg-[#E8F7FF] text-[#3FB9FE]",
+    "bg-[#E8F7FF] text-[#168FDA]",
   "Listo para recoger":
-    "bg-[#E6F6EF] text-[#459B7A]",
+    "bg-[#F1FBE7] text-[#568F1D]",
   "Enviado":
     "bg-[#EAF2FF] text-[#5789CE]",
 };
@@ -129,6 +136,10 @@ export default function OrdenesPage() {
     useState<OrderWithDetails | null>(null);
 
   const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  // ==========================================
+  // CARGAR ÓRDENES
+  // ==========================================
 
   const loadOrders = useCallback(async () => {
     setErrorMessage("");
@@ -253,10 +264,18 @@ export default function OrdenesPage() {
     loadOrders();
   }, [loadOrders]);
 
+  // ==========================================
+  // ACTUALIZAR LISTADO
+  // ==========================================
+
   const handleRefresh = async () => {
     setRefreshing(true);
     await loadOrders();
   };
+
+  // ==========================================
+  // ACTUALIZAR ESTADO
+  // ==========================================
 
   const handleStatusChange = async (
     orderId: string,
@@ -264,18 +283,23 @@ export default function OrdenesPage() {
   ) => {
     setUpdatingStatus(true);
     setErrorMessage("");
+const { data, error } = await supabase
+  .from("manufacturing_orders")
+  .update({ status: newStatus })
+  .eq("id", orderId)
+  .select();
 
-    const { error } = await supabase
-      .from("manufacturing_orders")
-      .update({ status: newStatus })
-      .eq("id", orderId);
+if (error) {
+  console.error("Error actualizando estado:", error);
+  alert(`Error: ${error.message}`);
+  return;
+}
 
-    if (error) {
-      console.error("Error actualizando estado:", error);
-      setErrorMessage("No fue posible actualizar el estado.");
-      setUpdatingStatus(false);
-      return;
-    }
+if (!data || data.length === 0) {
+  console.error("No se actualizó ningún registro.");
+  alert("No se encontró la orden o no tienes permisos para actualizarla.");
+  return;
+}
 
     setOrders((current) =>
       current.map((order) =>
@@ -293,6 +317,10 @@ export default function OrdenesPage() {
 
     setUpdatingStatus(false);
   };
+
+  // ==========================================
+  // BÚSQUEDA Y FILTROS
+  // ==========================================
 
   const filteredOrders = orders.filter((order) => {
     const searchValue = search.toLowerCase().trim();
@@ -332,15 +360,15 @@ export default function OrdenesPage() {
       {/* HEADER */}
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-[#9A91AD]">
+          <p className="text-xs font-medium text-[#82909C]">
             Ortopédicos y Salud / Gestión
           </p>
 
-          <h1 className="mt-1 text-2xl font-bold text-[#413852]">
+          <h1 className="mt-1 text-2xl font-bold text-[#263746]">
             Órdenes de fabricación
           </h1>
 
-          <p className="mt-2 text-sm text-[#9A91AD]">
+          <p className="mt-2 text-sm text-[#82909C]">
             Consulta y administra las órdenes de trabajo.
           </p>
         </div>
@@ -349,7 +377,7 @@ export default function OrdenesPage() {
           type="button"
           onClick={handleRefresh}
           disabled={refreshing}
-          className="flex items-center gap-2 rounded-xl border border-[#EEEAF5] bg-white px-4 py-3 text-sm font-semibold text-[#168FDA] shadow-sm transition hover:bg-[#F7FCF6] disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl border border-[#E7EEF3] bg-white px-4 py-3 text-sm font-semibold text-[#168FDA] shadow-sm transition hover:bg-[#E8F7FF] disabled:opacity-50"
         >
           <RefreshCw
             size={16}
@@ -359,14 +387,13 @@ export default function OrdenesPage() {
         </button>
       </header>
 
-      {/* METRICS */}
+      {/* MÉTRICAS */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-
         <MetricCard
           title="Total de órdenes"
           value={counts.total}
           icon={ClipboardList}
-          color="text-[#3FB9FE]"
+          color="text-[#168FDA]"
           background="bg-[#E8F7FF]"
         />
 
@@ -374,7 +401,7 @@ export default function OrdenesPage() {
           title="Pendientes"
           value={counts.pending}
           icon={Clock3}
-          color="text-[#D49A50]"
+          color="text-[#C28A3E]"
           background="bg-[#FFF3E2]"
         />
 
@@ -382,7 +409,7 @@ export default function OrdenesPage() {
           title="En fabricación"
           value={counts.production}
           icon={Factory}
-          color="text-[#3FB9FE]"
+          color="text-[#168FDA]"
           background="bg-[#E8F7FF]"
         />
 
@@ -390,10 +417,9 @@ export default function OrdenesPage() {
           title="Listas / enviadas"
           value={counts.ready + counts.sent}
           icon={CheckCircle2}
-          color="text-[#459B7A]"
-          background="bg-[#E6F6EF]"
+          color="text-[#568F1D]"
+          background="bg-[#F1FBE7]"
         />
-
       </section>
 
       {/* ERROR */}
@@ -404,17 +430,16 @@ export default function OrdenesPage() {
         </div>
       )}
 
-      {/* LIST */}
-      <section className="overflow-hidden rounded-[24px] border border-[#EEEAF5] bg-white">
+      {/* LISTADO */}
+      <section className="overflow-hidden rounded-[24px] border border-[#E7EEF3] bg-white">
 
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#F0ECF6] p-5">
-
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E7EEF3] p-5">
           <div>
-            <h2 className="font-bold text-[#413852]">
+            <h2 className="font-bold text-[#263746]">
               Registro de órdenes
             </h2>
 
-            <p className="mt-1 text-xs text-[#9A91AD]">
+            <p className="mt-1 text-xs text-[#82909C]">
               {filteredOrders.length} órdenes encontradas
             </p>
           </div>
@@ -424,7 +449,7 @@ export default function OrdenesPage() {
             <div className="relative sm:w-64">
               <Search
                 size={17}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-[#A9A2B5]"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9AA8B2]"
               />
 
               <input
@@ -432,7 +457,7 @@ export default function OrdenesPage() {
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Buscar orden o paciente..."
-                className="w-full rounded-xl border border-[#EEEAF5] bg-[#FAF9FC] py-2.5 pl-10 pr-3 text-xs text-[#51476A] outline-none transition placeholder:text-[#B5AEC0] focus:border-[#3FB9FE] focus:ring-2 focus:ring-[#3FB9FE]/10"
+                className="w-full rounded-xl border border-[#E7EEF3] bg-[#F7FAFC] py-2.5 pl-10 pr-3 text-xs text-[#263746] outline-none transition placeholder:text-[#9AA8B2] focus:border-[#3FB9FE] focus:ring-2 focus:ring-[#3FB9FE]/10"
               />
             </div>
 
@@ -440,7 +465,7 @@ export default function OrdenesPage() {
               <select
                 value={statusFilter}
                 onChange={(event) => setStatusFilter(event.target.value)}
-                className="w-full appearance-none rounded-xl border border-[#EEEAF5] bg-[#FAF9FC] py-2.5 pl-3 pr-9 text-xs text-[#756D83] outline-none focus:border-[#3FB9FE] sm:w-52"
+                className="w-full appearance-none rounded-xl border border-[#E7EEF3] bg-[#F7FAFC] py-2.5 pl-3 pr-9 text-xs text-[#526675] outline-none focus:border-[#3FB9FE] sm:w-52"
               >
                 <option value="Todos">Todos los estados</option>
 
@@ -453,72 +478,71 @@ export default function OrdenesPage() {
 
               <ChevronDown
                 size={15}
-                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#9A91AD]"
+                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#82909C]"
               />
             </div>
-
           </div>
         </div>
 
-        {/* TABLE */}
+        {/* TABLA */}
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20">
-            <RefreshCw size={25} className="animate-spin text-[#3FB9FE]" />
-            <p className="mt-4 text-sm text-[#9A91AD]">
+            <RefreshCw
+              size={25}
+              className="animate-spin text-[#3FB9FE]"
+            />
+            <p className="mt-4 text-sm text-[#82909C]">
               Cargando órdenes...
             </p>
           </div>
         ) : filteredOrders.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-5 py-20 text-center">
-
-            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[#F3EEFF] text-[#3FB9FE]">
+            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[#E8F7FF] text-[#168FDA]">
               <ClipboardList size={29} />
             </div>
 
-            <h3 className="mt-5 font-bold text-[#51476A]">
+            <h3 className="mt-5 font-bold text-[#263746]">
               {orders.length === 0
                 ? "Todavía no hay órdenes"
                 : "No encontramos resultados"}
             </h3>
 
-            <p className="mt-2 max-w-sm text-xs leading-5 text-[#A49BAF]">
+            <p className="mt-2 max-w-sm text-xs leading-5 text-[#82909C]">
               {orders.length === 0
                 ? "Cuando generes una orden desde el módulo de fabricación, aparecerá aquí."
                 : "Prueba cambiando el texto de búsqueda o el filtro de estado."}
             </p>
-
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[850px] text-left">
-
               <thead>
-                <tr className="border-b border-[#F0ECF6] bg-[#FAF9FC]">
-                  <th className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#A49BAF]">
+                <tr className="border-b border-[#E7EEF3] bg-[#F7FAFC]">
+                  <th className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#82909C]">
                     Orden
                   </th>
 
-                  <th className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#A49BAF]">
+                  <th className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#82909C]">
                     Paciente
                   </th>
 
-                  <th className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#A49BAF]">
+                  <th className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#82909C]">
                     Fecha
                   </th>
 
-                  <th className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#A49BAF]">
+                  <th className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#82909C]">
                     Responsable
                   </th>
 
-                  <th className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#A49BAF]">
+                  <th className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#82909C]">
                     Total
                   </th>
 
-                  <th className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#A49BAF]">
+                  <th className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#82909C]">
                     Estado
                   </th>
 
-                  <th className="px-5 py-4 text-right text-[10px] font-bold uppercase tracking-wider text-[#A49BAF]">
+                  <th className="px-5 py-4 text-right text-[10px] font-bold uppercase tracking-wider text-[#82909C]">
                     Detalle
                   </th>
                 </tr>
@@ -528,38 +552,38 @@ export default function OrdenesPage() {
                 {filteredOrders.map((order) => (
                   <tr
                     key={order.id}
-                    className="border-b border-[#F5F2F8] transition hover:bg-[#FCFBFE]"
+                    className="border-b border-[#F1F5F8] transition hover:bg-[#F7FAFC]"
                   >
                     <td className="px-5 py-4">
-                      <span className="font-bold text-sm text-[#168FDA]">
+                      <span className="text-sm font-bold text-[#168FDA]">
                         #{formatOrderNumber(order.order_number)}
                       </span>
                     </td>
 
                     <td className="px-5 py-4">
-                      <p className="text-xs font-semibold text-[#51476A]">
+                      <p className="text-xs font-semibold text-[#354B5B]">
                         {order.patient?.full_name || "Paciente no disponible"}
                       </p>
 
-                      <p className="mt-1 text-[10px] text-[#A49BAF]">
+                      <p className="mt-1 text-[10px] text-[#82909C]">
                         {order.patient?.city || "Sin ciudad"}
                       </p>
                     </td>
 
                     <td className="px-5 py-4">
-                      <span className="text-xs text-[#756D83]">
+                      <span className="text-xs text-[#526675]">
                         {formatDate(order.created_at)}
                       </span>
                     </td>
 
                     <td className="px-5 py-4">
-                      <span className="text-xs text-[#756D83]">
+                      <span className="text-xs text-[#526675]">
                         {order.responsible || "Sin asignar"}
                       </span>
                     </td>
 
                     <td className="px-5 py-4">
-                      <span className="text-xs font-bold text-[#51476A]">
+                      <span className="text-xs font-bold text-[#354B5B]">
                         {formatCurrency(order.total)}
                       </span>
                     </td>
@@ -576,7 +600,7 @@ export default function OrdenesPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedOrder(order)}
-                        className="inline-flex items-center gap-2 rounded-lg bg-[#E8F7FF] px-3 py-2 text-[10px] font-semibold text-[#3FB9FE] transition hover:bg-[#B8E6FF] cursor-pointer"
+                        className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#E8F7FF] px-3 py-2 text-[10px] font-semibold text-[#168FDA] transition hover:bg-[#DDF2FC]"
                       >
                         <Eye size={14} />
                         Ver
@@ -585,16 +609,15 @@ export default function OrdenesPage() {
                   </tr>
                 ))}
               </tbody>
-
             </table>
           </div>
         )}
       </section>
 
-      {/* DETAIL MODAL */}
+      {/* MODAL DE DETALLE */}
       {selectedOrder && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#29213B]/40 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#17354A]/40 p-4 backdrop-blur-sm"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
               setSelectedOrder(null);
@@ -603,14 +626,14 @@ export default function OrdenesPage() {
         >
           <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-[26px] bg-white shadow-2xl">
 
-            {/* MODAL HEADER */}
-            <div className="flex items-center justify-between border-b border-[#F0ECF6] p-5 md:p-6">
+            {/* ENCABEZADO */}
+            <div className="flex items-center justify-between border-b border-[#E7EEF3] p-5 md:p-6">
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A49BAF]">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#82909C]">
                   Detalle de fabricación
                 </p>
 
-                <h2 className="mt-1 text-xl font-bold text-[#413852]">
+                <h2 className="mt-1 text-xl font-bold text-[#263746]">
                   Orden #{formatOrderNumber(selectedOrder.order_number)}
                 </h2>
               </div>
@@ -618,20 +641,20 @@ export default function OrdenesPage() {
               <button
                 type="button"
                 onClick={() => setSelectedOrder(null)}
-                className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F5F1FF] text-[#3FB9FE] transition hover:bg-[#EAE3FC]"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E8F7FF] text-[#168FDA] transition hover:bg-[#DDF2FC]"
               >
                 <X size={18} />
               </button>
             </div>
 
-            {/* MODAL BODY */}
+            {/* CUERPO */}
             <div className="space-y-6 overflow-y-auto p-5 md:p-6">
 
-              {/* PATIENT */}
-              <section className="rounded-2xl bg-[#F7FCF6] p-4">
+              {/* PACIENTE */}
+              <section className="rounded-2xl border border-[#DDF2FC] bg-[#E8F7FF] p-4">
                 <div className="mb-4 flex items-center gap-2">
-                  <UserRound size={17} className="text-[#3FB9FE]" />
-                  <h3 className="text-xs font-bold text-[#51476A]">
+                  <UserRound size={17} className="text-[#168FDA]" />
+                  <h3 className="text-xs font-bold text-[#354B5B]">
                     Información del paciente
                   </h3>
                 </div>
@@ -656,9 +679,9 @@ export default function OrdenesPage() {
                 </div>
               </section>
 
-              {/* ORDER DATA */}
+              {/* DATOS DE ORDEN */}
               <section>
-                <h3 className="mb-4 text-xs font-bold text-[#51476A]">
+                <h3 className="mb-4 text-xs font-bold text-[#354B5B]">
                   Información de la orden
                 </h3>
 
@@ -682,14 +705,14 @@ export default function OrdenesPage() {
                 </div>
               </section>
 
-              {/* PRODUCTS */}
+              {/* PRODUCTOS */}
               <section>
                 <div className="mb-4 flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-[#51476A]">
+                  <h3 className="text-xs font-bold text-[#354B5B]">
                     Productos solicitados
                   </h3>
 
-                  <span className="rounded-full bg-[#E8F7FF] px-3 py-1 text-[10px] font-semibold text-[#3FB9FE]">
+                  <span className="rounded-full bg-[#E8F7FF] px-3 py-1 text-[10px] font-semibold text-[#168FDA]">
                     {selectedOrder.items.length} productos
                   </span>
                 </div>
@@ -698,40 +721,41 @@ export default function OrdenesPage() {
                   {selectedOrder.items.map((item) => (
                     <div
                       key={item.id}
-                      className="rounded-2xl border border-[#EEEAF5] p-4"
+                      className="rounded-2xl border border-[#E7EEF3] p-4"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E8F7FF] text-[#3FB9FE]">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E8F7FF] text-[#168FDA]">
                             <Package size={19} />
                           </div>
 
                           <div>
-                            <p className="text-sm font-bold text-[#51476A]">
+                            <p className="text-sm font-bold text-[#354B5B]">
                               {item.product}
                             </p>
 
-                            <p className="mt-1 text-[11px] text-[#9A91AD]">
+                            <p className="mt-1 text-[11px] text-[#82909C]">
                               Material: {item.material || "No especificado"}
                             </p>
 
-                            <p className="mt-1 text-[11px] text-[#9A91AD]">
+                            <p className="mt-1 text-[11px] text-[#82909C]">
                               Talla: {item.size || "No especificada"}
                             </p>
                           </div>
                         </div>
 
-                        <p className="shrink-0 text-xs font-bold text-[#51476A]">
+                        <p className="shrink-0 text-xs font-bold text-[#354B5B]">
                           {formatCurrency(item.price)}
                         </p>
                       </div>
 
                       {item.instructions && (
-                        <div className="mt-3 rounded-xl bg-[#FAF9FC] p-3">
-                          <p className="text-[10px] font-bold text-[#958BAA]">
+                        <div className="mt-3 rounded-xl bg-[#F7FAFC] p-3">
+                          <p className="text-[10px] font-bold text-[#82909C]">
                             Indicaciones
                           </p>
-                          <p className="mt-1 text-xs leading-5 text-[#756D83]">
+
+                          <p className="mt-1 text-xs leading-5 text-[#526675]">
                             {item.instructions}
                           </p>
                         </div>
@@ -740,41 +764,41 @@ export default function OrdenesPage() {
                   ))}
 
                   {selectedOrder.items.length === 0 && (
-                    <p className="rounded-xl bg-[#FAF9FC] p-4 text-center text-xs text-[#9A91AD]">
+                    <p className="rounded-xl bg-[#F7FAFC] p-4 text-center text-xs text-[#82909C]">
                       No hay productos registrados en esta orden.
                     </p>
                   )}
                 </div>
               </section>
 
-              {/* TOTALS */}
-              <section className="rounded-2xl bg-[#F7FCF6] p-4">
+              {/* TOTALES */}
+              <section className="rounded-2xl border border-[#DDECCF] bg-[#F1FBE7] p-4">
                 <div className="space-y-3">
-                  <div className="flex justify-between text-xs text-[#827B91]">
+                  <div className="flex justify-between text-xs text-[#66804F]">
                     <span>Subtotal</span>
                     <span>{formatCurrency(selectedOrder.subtotal)}</span>
                   </div>
 
-                  <div className="flex justify-between text-xs text-[#827B91]">
+                  <div className="flex justify-between text-xs text-[#66804F]">
                     <span>Envío</span>
                     <span>{formatCurrency(selectedOrder.shipping)}</span>
                   </div>
 
-                  <div className="flex justify-between border-t border-[#D7FFCF] pt-3">
-                    <span className="text-sm font-bold text-[#51476A]">
+                  <div className="flex justify-between border-t border-[#DDECCF] pt-3">
+                    <span className="text-sm font-bold text-[#354B5B]">
                       Total
                     </span>
 
-                    <span className="text-lg font-bold text-[#3FB9FE]">
+                    <span className="text-lg font-bold text-[#568F1D]">
                       {formatCurrency(selectedOrder.total)}
                     </span>
                   </div>
                 </div>
               </section>
 
-              {/* STATUS */}
+              {/* ESTADO */}
               <section>
-                <label className="mb-2 block text-xs font-bold text-[#51476A]">
+                <label className="mb-2 block text-xs font-bold text-[#354B5B]">
                   Actualizar estado de fabricación
                 </label>
 
@@ -788,7 +812,7 @@ export default function OrdenesPage() {
                         event.target.value as OrderStatus
                       )
                     }
-                    className="w-full appearance-none rounded-xl border border-[#E8E1F2] bg-white px-4 py-3 pr-10 text-xs font-medium text-[#756D83] outline-none focus:border-[#3FB9FE] disabled:opacity-50"
+                    className="w-full appearance-none rounded-xl border border-[#E7EEF3] bg-white px-4 py-3 pr-10 text-xs font-medium text-[#526675] outline-none focus:border-[#3FB9FE] disabled:opacity-50"
                   >
                     {statuses.map((status) => (
                       <option key={status} value={status}>
@@ -799,21 +823,20 @@ export default function OrdenesPage() {
 
                   <ChevronDown
                     size={15}
-                    className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[#9A91AD]"
+                    className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[#82909C]"
                   />
                 </div>
 
                 {updatingStatus && (
-                  <p className="mt-2 text-[10px] text-[#3FB9FE]">
+                  <p className="mt-2 text-[10px] text-[#168FDA]">
                     Actualizando estado...
                   </p>
                 )}
               </section>
-
             </div>
 
-            {/* FOOTER */}
-            <div className="flex justify-end border-t border-[#F0ECF6] p-5">
+            {/* PIE */}
+            <div className="flex justify-end border-t border-[#E7EEF3] p-5">
               <button
                 type="button"
                 onClick={() => setSelectedOrder(null)}
@@ -822,13 +845,16 @@ export default function OrdenesPage() {
                 Cerrar detalle
               </button>
             </div>
-
           </div>
         </div>
       )}
     </div>
   );
 }
+
+// ==========================================
+// COMPONENTE DE MÉTRICA
+// ==========================================
 
 function MetricCard({
   title,
@@ -839,30 +865,36 @@ function MetricCard({
 }: {
   title: string;
   value: number;
-  icon: React.ElementType;
+  icon: ComponentType<{ size?: number }>;
   color: string;
   background: string;
 }) {
   return (
-    <article className="rounded-[22px] border border-[#EEEAF5] bg-white p-5 transition hover:-translate-y-1 hover:shadow-lg hover:shadow-[#3FB9FE]/5">
+    <article className="rounded-[22px] border border-[#E7EEF3] bg-white p-5 transition hover:-translate-y-1 hover:shadow-lg hover:shadow-[#3FB9FE]/5">
       <div className="flex items-center justify-between">
         <div>
-          <p className="text-xs font-medium text-[#938BA1]">
+          <p className="text-xs font-medium text-[#82909C]">
             {title}
           </p>
 
-          <h3 className="mt-3 text-3xl font-bold text-[#413852]">
+          <h3 className="mt-3 text-3xl font-bold text-[#263746]">
             {value}
           </h3>
         </div>
 
-        <div className={`flex h-11 w-11 items-center justify-center rounded-2xl ${background} ${color}`}>
+        <div
+          className={`flex h-11 w-11 items-center justify-center rounded-2xl ${background} ${color}`}
+        >
           <Icon size={21} />
         </div>
       </div>
     </article>
   );
 }
+
+// ==========================================
+// COMPONENTE DE INFORMACIÓN
+// ==========================================
 
 function InfoItem({
   label,
@@ -871,15 +903,15 @@ function InfoItem({
 }: {
   label: string;
   value: string;
-  icon?: React.ReactNode;
+  icon?: ReactNode;
 }) {
   return (
     <div>
-      <p className="text-[10px] font-medium text-[#A49BAF]">
+      <p className="text-[10px] font-medium text-[#82909C]">
         {label}
       </p>
 
-      <div className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-[#51476A]">
+      <div className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-[#354B5B]">
         {icon}
         <span>{value}</span>
       </div>

@@ -1,5 +1,8 @@
 
+"use client";
+
 import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   ArrowUpRight,
@@ -10,7 +13,6 @@ import {
   CircleAlert,
   ClipboardList,
   Factory,
-  HeartPulse,
   Package,
   Plus,
   ShoppingBag,
@@ -18,41 +20,65 @@ import {
   Truck,
   Users,
   Wallet,
+  RefreshCw,
 } from "lucide-react";
 
-const metrics = [
+import { createClient } from "../../../lib/subpbase/client";
+
+type Order = {
+  id: string;
+  order_number: number;
+  status: string;
+  total: number | string;
+  created_at: string;
+  delivery_date: string | null;
+};
+
+type Formula = {
+  id: string;
+  status: string;
+  created_at: string;
+};
+
+type Patient = {
+  id: string;
+  created_at: string;
+};
+
+type DashboardData = {
+  orders: Order[];
+  formulas: Formula[];
+  patients: Patient[];
+};
+
+const statuses = [
   {
-    title: "Ventas del día",
-    value: "$0",
-    description: "Ingresos registrados",
-    icon: Wallet,
-    color: "text-[#168FDA]",
-    background: "bg-[#E8F7FF]",
+    name: "Fórmula recibida",
+    color: "bg-[#3FB9FE]",
   },
   {
-    title: "Pedidos nuevos",
-    value: "0",
-    description: "Registrados hoy",
-    icon: ShoppingBag,
-    color: "text-[#69B51E]",
-    background: "bg-[#F1FBE7]",
+    name: "Pendiente de fabricación",
+    color: "bg-[#F2BD62]",
   },
   {
-    title: "En fabricación",
-    value: "0",
-    description: "Órdenes en proceso",
-    icon: Factory,
-    color: "text-[#168FDA]",
-    background: "bg-[#E8F7FF]",
+    name: "En fabricación",
+    color: "bg-[#168FDA]",
   },
   {
-    title: "Por despachar",
-    value: "0",
-    description: "Entregas pendientes",
-    icon: Truck,
-    color: "text-[#69B51E]",
-    background: "bg-[#F1FBE7]",
+    name: "Listo para recoger",
+    color: "bg-[#7CDA24]",
   },
+  {
+    name: "Enviado",
+    color: "bg-[#69B51E]",
+  },
+];
+
+const pendingItems = [
+  { name: "Fórmulas por revisar", icon: ClipboardList },
+  { name: "Órdenes por fabricar", icon: Factory },
+  { name: "Despachos pendientes", icon: Truck },
+  { name: "Incidencias abiertas", icon: CircleAlert },
 ];
 
 const shortcuts = [
@@ -78,30 +104,229 @@ const shortcuts = [
     color: "bg-[#E8F7FF] text-[#168FDA]",
   },
   {
-    title: "Nuevo despacho",
-    description: "Registrar un envío",
-    href: "/despachos",
+    title: "Consultar órdenes",
+    description: "Revisar órdenes registradas",
+    href: "/ordenes",
     icon: Truck,
     color: "bg-[#F1FBE7] text-[#69B51E]",
   },
 ];
 
-const statuses = [
-  { name: "Fórmula recibida", color: "bg-[#3FB9FE]" },
-  { name: "Pendiente de fabricación", color: "bg-[#F2BD62]" },
-  { name: "En fabricación", color: "bg-[#168FDA]" },
-  { name: "Listo para recoger", color: "bg-[#7CDA24]" },
-  { name: "Enviado", color: "bg-[#69B51E]" },
-];
+function formatCurrency(value: number) {
+  return new Intl.NumberFormat("es-CO", {
+    style: "currency",
+    currency: "COP",
+    maximumFractionDigits: 0,
+  }).format(value);
+}
 
-const pendingItems = [
-  { name: "Pedidos por confirmar", icon: ShoppingBag },
-  { name: "Órdenes por fabricar", icon: Factory },
-  { name: "Despachos pendientes", icon: Truck },
-  { name: "Incidencias abiertas", icon: CircleAlert },
-];
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat("es-CO", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
 
 export default function DashboardPage() {
+  const supabase = useMemo(() => createClient(), []);
+
+  const [data, setData] = useState<DashboardData>({
+    orders: [],
+    formulas: [],
+    patients: [],
+  });
+
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+
+  // La fecha se calcula después del montaje para evitar errores de prerenderizado.
+  const [todayRange, setTodayRange] = useState<{
+    start: Date;
+    end: Date;
+  } | null>(null);
+
+  useEffect(() => {
+    const now = new Date();
+
+    setTodayRange({
+      start: new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate()
+      ),
+      end: new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1
+      ),
+    });
+  }, []);
+
+  const loadDashboard = useCallback(async () => {
+    setError("");
+
+    try {
+      const [ordersResult, formulasResult, patientsResult] =
+        await Promise.all([
+          supabase
+            .from("manufacturing_orders")
+            .select(
+              "id, order_number, status, total, created_at, delivery_date"
+            )
+            .order("created_at", { ascending: false }),
+
+          supabase
+            .from("medical_formulas")
+            .select("id, status, created_at")
+            .order("created_at", { ascending: false }),
+
+          supabase
+            .from("patients")
+            .select("id, created_at"),
+        ]);
+
+      const firstError =
+        ordersResult.error ||
+        formulasResult.error ||
+        patientsResult.error;
+
+      if (firstError) {
+        console.error("Error cargando dashboard:", firstError);
+        setError(firstError.message);
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+
+      setData({
+        orders: (ordersResult.data || []) as Order[],
+        formulas: (formulasResult.data || []) as Formula[],
+        patients: (patientsResult.data || []) as Patient[],
+      });
+    } catch (err) {
+      console.error("Error cargando dashboard:", err);
+      setError("Ocurrió un error al cargar la información.");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [supabase]);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
+  const todayOrders = todayRange
+    ? data.orders.filter((order) => {
+        const date = new Date(order.created_at);
+
+        return (
+          date >= todayRange.start &&
+          date < todayRange.end
+        );
+      })
+    : [];
+
+  const dailyRevenue = todayOrders.reduce(
+    (total, order) => total + Number(order.total || 0),
+    0
+  );
+
+  const countStatus = (status: string) =>
+    data.orders.filter((order) => order.status === status).length;
+
+  const formulaCount = data.formulas.filter(
+    (formula) => formula.status === "Pendiente de revisión"
+  ).length;
+
+  const pendingManufacturing = countStatus(
+    "Pendiente de fabricación"
+  );
+
+  const manufacturingCount = countStatus("En fabricación");
+
+  const readyCount = countStatus("Listo para recoger");
+
+  const sentCount = countStatus("Enviado");
+
+  const totalOrders = data.orders.length;
+
+  const metricData = [
+    {
+      title: "Ingresos del día",
+      value: formatCurrency(dailyRevenue),
+      description: `${todayOrders.length} órdenes creadas hoy`,
+      icon: Wallet,
+      color: "text-[#168FDA]",
+      background: "bg-[#E8F7FF]",
+    },
+    {
+      title: "Órdenes nuevas",
+      value: todayOrders.length.toString(),
+      description: "Registradas hoy",
+      icon: ShoppingBag,
+      color: "text-[#69B51E]",
+      background: "bg-[#F1FBE7]",
+    },
+    {
+      title: "En fabricación",
+      value: manufacturingCount.toString(),
+      description: "Órdenes en proceso",
+      icon: Factory,
+      color: "text-[#168FDA]",
+      background: "bg-[#E8F7FF]",
+    },
+    {
+      title: "Por despachar",
+      value: readyCount.toString(),
+      description: "Listas para recoger",
+      icon: Truck,
+      color: "text-[#69B51E]",
+      background: "bg-[#F1FBE7]",
+    },
+  ];
+
+  const statusCounts: Record<string, number> = {
+    "Fórmula recibida": data.formulas.length,
+    "Pendiente de fabricación": pendingManufacturing,
+    "En fabricación": manufacturingCount,
+    "Listo para recoger": readyCount,
+    Enviado: sentCount,
+  };
+
+  const totalTracked = data.formulas.length + totalOrders;
+
+  const recentActivity = [
+    ...data.orders.map((order) => ({
+      id: order.id,
+      title: `Orden #${order.order_number}`,
+      description: order.status,
+      date: order.created_at,
+      type: "order",
+    })),
+    ...data.formulas.map((formula) => ({
+      id: formula.id,
+      title: "Nueva fórmula médica",
+      description: formula.status,
+      date: formula.created_at,
+      type: "formula",
+    })),
+  ]
+    .sort(
+      (a, b) =>
+        new Date(b.date).getTime() -
+        new Date(a.date).getTime()
+    )
+    .slice(0, 5);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await loadDashboard();
+  };
+
   return (
     <div className="space-y-7">
 
@@ -111,12 +336,26 @@ export default function DashboardPage() {
           <p className="text-xs font-medium text-[#82909C]">
             Ortopédicos y Salud / Panel general
           </p>
+
           <h2 className="mt-1 text-sm font-semibold text-[#263746]">
             Dashboard
           </h2>
         </div>
 
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={refreshing}
+            aria-label="Actualizar información"
+            className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#168FDA] shadow-sm transition hover:bg-[#E8F7FF] disabled:opacity-50"
+          >
+            <RefreshCw
+              size={17}
+              className={refreshing ? "animate-spin" : ""}
+            />
+          </button>
+
           <div className="hidden items-center gap-2 rounded-xl bg-white px-3 py-2 text-xs text-[#82909C] shadow-sm sm:flex">
             <CalendarDays size={15} />
             Resumen operativo
@@ -137,6 +376,19 @@ export default function DashboardPage() {
         </div>
       </header>
 
+      {/* ERROR */}
+      {error && (
+        <div className="flex items-start gap-3 rounded-2xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
+          <CircleAlert size={19} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="font-semibold">
+              No fue posible cargar toda la información.
+            </p>
+            <p className="mt-1 text-xs">{error}</p>
+          </div>
+        </div>
+      )}
+
       {/* WELCOME */}
       <section className="relative min-h-[280px] overflow-hidden rounded-[28px] bg-[#168FDA] p-6 text-white shadow-lg shadow-[#3FB9FE]/10 md:p-8">
         <img
@@ -144,6 +396,7 @@ export default function DashboardPage() {
           alt=""
           className="absolute inset-0 h-full w-full object-cover object-[78%_28%]"
         />
+
         <div className="absolute inset-0 bg-gradient-to-r from-[#168FDA]/90 via-[#168FDA]/35 to-transparent" />
 
         <div className="relative z-10 max-w-xl">
@@ -163,24 +416,13 @@ export default function DashboardPage() {
           </p>
 
           <Link
-            href="/pedidos"
+            href="/fabricacion"
             className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-[#168FDA] shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
           >
             <Plus size={17} />
-            Crear un pedido
+            Nueva orden de fabricación
           </Link>
         </div>
-
-    {/*     <div className="pointer-events-none absolute -right-8 -top-16 h-64 w-64 rounded-full border-[35px] border-white/15" />
-        <div className="pointer-events-none absolute -bottom-24 right-32 h-52 w-52 rounded-full bg-white/15" />
- */}
-   {/*      <div className="pointer-events-none absolute bottom-7 right-10 hidden h-28 w-28 items-center justify-center rounded-[30px] bg-white/15 backdrop-blur-sm lg:flex">
-          <HeartPulse size={62} strokeWidth={1.3} />
-        </div>
-
-        <div className="pointer-events-none absolute right-44 top-8 hidden text-white/60 lg:block">
-          <Sparkles size={27} />
-        </div> */}
       </section>
 
       {/* METRICS */}
@@ -190,6 +432,7 @@ export default function DashboardPage() {
             <h2 className="font-bold text-[#263746]">
               Resumen de actividad
             </h2>
+
             <p className="mt-1 text-xs text-[#82909C]">
               Así se mueve tu operación hoy
             </p>
@@ -201,7 +444,7 @@ export default function DashboardPage() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {metrics.map((metric) => {
+          {metricData.map((metric) => {
             const Icon = metric.icon;
 
             return (
@@ -214,12 +457,15 @@ export default function DashboardPage() {
                     <p className="text-xs font-medium text-[#82909C]">
                       {metric.title}
                     </p>
-                    <h3 className="mt-3 text-3xl font-bold tracking-tight text-[#263746]">
-                      {metric.value}
+
+                    <h3 className="mt-3 text-2xl font-bold tracking-tight text-[#263746] md:text-3xl">
+                      {loading ? "—" : metric.value}
                     </h3>
                   </div>
 
-                  <div className={`flex h-11 w-11 items-center justify-center rounded-2xl ${metric.background} ${metric.color}`}>
+                  <div
+                    className={`flex h-11 w-11 items-center justify-center rounded-2xl ${metric.background} ${metric.color}`}
+                  >
                     <Icon size={21} />
                   </div>
                 </div>
@@ -243,6 +489,7 @@ export default function DashboardPage() {
               <h2 className="font-bold text-[#263746]">
                 Estado de fabricación
               </h2>
+
               <p className="mt-1 text-xs text-[#82909C]">
                 Seguimiento de las órdenes de trabajo
               </p>
@@ -254,26 +501,43 @@ export default function DashboardPage() {
           </div>
 
           <div className="mt-7 space-y-5">
-            {statuses.map((status) => (
-              <div key={status.name}>
-                <div className="mb-2 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className={`h-2.5 w-2.5 rounded-full ${status.color}`} />
-                    <span className="text-xs font-medium text-[#60717F]">
-                      {status.name}
+            {statuses.map((status) => {
+              const count = statusCounts[status.name] || 0;
+
+              const percentage =
+                totalTracked > 0
+                  ? Math.min((count / totalTracked) * 100, 100)
+                  : 0;
+
+              return (
+                <div key={status.name}>
+                  <div className="mb-2 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`h-2.5 w-2.5 rounded-full ${status.color}`}
+                      />
+
+                      <span className="text-xs font-medium text-[#60717F]">
+                        {status.name}
+                      </span>
+                    </div>
+
+                    <span className="text-xs font-bold text-[#263746]">
+                      {loading ? "—" : count}
                     </span>
                   </div>
 
-                  <span className="text-xs font-bold text-[#263746]">
-                    0
-                  </span>
+                  <div className="h-2 overflow-hidden rounded-full bg-[#EFF4F7]">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${status.color}`}
+                      style={{
+                        width: loading ? "0%" : `${percentage}%`,
+                      }}
+                    />
+                  </div>
                 </div>
-
-                <div className="h-2 overflow-hidden rounded-full bg-[#EFF4F7]">
-                  <div className={`h-full w-0 rounded-full ${status.color}`} />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="mt-7 flex items-center justify-between rounded-2xl bg-[#F4FAFD] p-4">
@@ -281,19 +545,23 @@ export default function DashboardPage() {
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#168FDA]">
                 <Package size={19} />
               </div>
+
               <div>
                 <p className="text-xs font-bold text-[#263746]">
-                  Aún no hay órdenes
+                  {loading
+                    ? "Consultando órdenes..."
+                    : `${totalOrders} órdenes registradas`}
                 </p>
+
                 <p className="mt-1 text-[10px] text-[#82909C]">
-                  Aquí aparecerá el progreso de fabricación.
+                  Consulta el detalle de fabricación.
                 </p>
               </div>
             </div>
 
             <Link
-              href="/fabricacion"
-              aria-label="Ir a fabricación"
+              href="/ordenes"
+              aria-label="Ir a órdenes"
               className="rounded-lg p-2 text-[#168FDA] transition hover:bg-white"
             >
               <ChevronRight size={19} />
@@ -308,6 +576,7 @@ export default function DashboardPage() {
               <h2 className="font-bold text-[#263746]">
                 Por resolver
               </h2>
+
               <p className="mt-1 text-xs text-[#82909C]">
                 Pendientes de tu equipo
               </p>
@@ -319,8 +588,15 @@ export default function DashboardPage() {
           </div>
 
           <div className="mt-6 space-y-3">
-            {pendingItems.map((item) => {
+            {pendingItems.map((item, index) => {
               const Icon = item.icon;
+
+              const count = [
+                formulaCount,
+                pendingManufacturing,
+                readyCount,
+                0,
+              ][index];
 
               return (
                 <div
@@ -338,7 +614,7 @@ export default function DashboardPage() {
                   </div>
 
                   <span className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#60717F]">
-                    0
+                    {loading ? "—" : count}
                   </span>
                 </div>
               );
@@ -347,8 +623,13 @@ export default function DashboardPage() {
 
           <div className="mt-5 flex items-center gap-2 rounded-xl bg-[#F1FBE7] p-3 text-[#568F1D]">
             <CheckCircle2 size={17} />
+
             <span className="text-xs font-medium">
-              ¡Todo está al día!
+              {loading
+                ? "Consultando pendientes..."
+                : formulaCount + pendingManufacturing + readyCount === 0
+                  ? "¡Todo está al día!"
+                  : "Hay tareas pendientes por gestionar."}
             </span>
           </div>
         </article>
@@ -360,6 +641,7 @@ export default function DashboardPage() {
           <h2 className="font-bold text-[#263746]">
             ¿Qué necesitas hacer?
           </h2>
+
           <p className="mt-1 text-xs text-[#82909C]">
             Accede rápidamente a las tareas más comunes
           </p>
@@ -375,7 +657,9 @@ export default function DashboardPage() {
                 href={shortcut.href}
                 className="group flex items-center gap-3 rounded-[20px] border border-[#E7EEF3] bg-white p-4 transition-all duration-200 hover:-translate-y-1 hover:border-[#B9E7FC] hover:shadow-md hover:shadow-[#3FB9FE]/10"
               >
-                <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${shortcut.color}`}>
+                <div
+                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${shortcut.color}`}
+                >
                   <Icon size={22} />
                 </div>
 
@@ -383,6 +667,7 @@ export default function DashboardPage() {
                   <p className="text-xs font-bold text-[#263746]">
                     {shortcut.title}
                   </p>
+
                   <p className="mt-1 text-[10px] text-[#82909C]">
                     {shortcut.description}
                   </p>
@@ -406,28 +691,66 @@ export default function DashboardPage() {
               <h2 className="font-bold text-[#263746]">
                 Actividad reciente
               </h2>
+
               <p className="mt-1 text-xs text-[#82909C]">
-                Los últimos movimientos de tu equipo
+                Los últimos movimientos registrados
               </p>
             </div>
 
             <Activity size={20} className="text-[#3FB9FE]" />
           </div>
 
-          <div className="flex flex-col items-center justify-center py-10 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E8F7FF] text-[#168FDA]">
-              <Bell size={24} />
+          {loading ? (
+            <div className="py-10 text-center text-xs text-[#82909C]">
+              Cargando actividad...
             </div>
+          ) : recentActivity.length > 0 ? (
+            <div className="mt-6 space-y-3">
+              {recentActivity.map((item) => (
+                <div
+                  key={`${item.type}-${item.id}`}
+                  className="flex items-center gap-3 rounded-2xl bg-[#F7FAFC] p-3"
+                >
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#168FDA]">
+                    {item.type === "order" ? (
+                      <Factory size={18} />
+                    ) : (
+                      <ClipboardList size={18} />
+                    )}
+                  </div>
 
-            <p className="mt-4 text-sm font-semibold text-[#263746]">
-              Todavía no hay movimientos
-            </p>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-[#263746]">
+                      {item.title}
+                    </p>
 
-            <p className="mt-2 max-w-xs text-xs leading-5 text-[#82909C]">
-              Cuando tu equipo registre pedidos, clientes o
-              fabricaciones, podrás consultar sus novedades aquí.
-            </p>
-          </div>
+                    <p className="mt-1 text-[10px] text-[#82909C]">
+                      {item.description}
+                    </p>
+                  </div>
+
+                  <span className="shrink-0 text-[10px] text-[#9AA8B2]">
+                    {formatDate(item.date)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center py-10 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E8F7FF] text-[#168FDA]">
+                <Bell size={24} />
+              </div>
+
+              <p className="mt-4 text-sm font-semibold text-[#263746]">
+                Todavía no hay movimientos
+              </p>
+
+              <p className="mt-2 max-w-xs text-xs leading-5 text-[#82909C]">
+                Cuando tu equipo registre órdenes o fórmulas,
+                podrás consultar sus novedades aquí.
+              </p>
+            </div>
+          )}
         </article>
 
         {/* CLIENTS */}
@@ -442,7 +765,7 @@ export default function DashboardPage() {
             </p>
 
             <h2 className="mt-2 text-3xl font-bold text-[#263746]">
-              0
+              {loading ? "—" : data.patients.length}
             </h2>
 
             <p className="mt-1 text-xs text-[#60717F]">
