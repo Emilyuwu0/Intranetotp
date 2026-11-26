@@ -1,8 +1,9 @@
 
 "use client";
 
-import { useState, type FormEvent } from "react";
-import OrderForm from "./components/OrdenForm";
+import { useState, type FormEvent, type ReactNode } from "react";
+import OrderForm from "./OrdenForm";
+import { createClient } from "../../../../lib/subpbase/client";
 
 import {
   Search,
@@ -26,6 +27,7 @@ type FormulaStatus =
 
 type Formula = {
   id: number;
+  dbId: string;
   patient: string;
   phone: string;
   city: string;
@@ -45,14 +47,19 @@ export default function FabricacionPage() {
   const [phone, setPhone] = useState("");
   const [city, setCity] = useState("");
   const [fileName, setFileName] = useState("");
+  const [file, setFile] = useState<File | null>(null);
   const [notes, setNotes] = useState("");
+
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   const [selectedFormula, setSelectedFormula] =
     useState<Formula | null>(null);
 
   const [nextOrderNumber, setNextOrderNumber] = useState(1);
 
-  // Indicadores
+  // INDICADORES
+
   const pending = formulas.filter(
     (formula) => formula.status === "Pendiente de revisión"
   ).length;
@@ -65,7 +72,8 @@ export default function FabricacionPage() {
     (formula) => formula.status === "Orden creada"
   ).length;
 
-  // Búsqueda y filtros
+  // BÚSQUEDA Y FILTROS
+
   const filteredFormulas = formulas.filter((formula) => {
     const matchesSearch =
       formula.patient.toLowerCase().includes(search.toLowerCase()) ||
@@ -77,43 +85,204 @@ export default function FabricacionPage() {
     return matchesSearch && matchesFilter;
   });
 
-  // Registrar fórmula
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  // REGISTRAR FÓRMULA EN SUPABASE
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    const newFormula: Formula = {
-      id: Date.now(),
-      patient,
-      phone,
-      city,
-      fileName,
-      notes,
-      status: "Pendiente de revisión",
-      date: new Date().toLocaleDateString("es-CO"),
-    };
+    setSaveError("");
 
-    setFormulas((current) => [newFormula, ...current]);
+    if (!file) {
+      setSaveError("Debes adjuntar la fórmula médica.");
+      return;
+    }
 
-    setPatient("");
-    setPhone("");
-    setCity("");
-    setFileName("");
-    setNotes("");
-    setShowForm(false);
+    const allowedTypes = [
+      "application/pdf",
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      setSaveError("Solo puedes adjuntar PDF, JPG, PNG o WebP.");
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      setSaveError("El archivo no puede superar los 10 MB.");
+      return;
+    }
+
+    setSaving(true);
+
+    const supabase = createClient();
+    let uploadedPath = "";
+
+    try {
+      // 1. BUSCAR PACIENTE POR TELÉFONO
+
+      const { data: existingPatient, error: searchError } =
+        await supabase
+          .from("patients")
+          .select("id")
+          .eq("phone", phone.trim())
+          .limit(1)
+          .maybeSingle();
+
+      if (searchError) throw searchError;
+
+      let patientId: string;
+
+      // 2. ACTUALIZAR O REGISTRAR PACIENTE
+
+      if (existingPatient) {
+        patientId = existingPatient.id;
+
+        const { error: updateError } = await supabase
+          .from("patients")
+          .update({
+            full_name: patient.trim(),
+            city: city.trim(),
+          })
+          .eq("id", patientId);
+
+        if (updateError) throw updateError;
+      } else {
+        const { data: newPatient, error: insertPatientError } =
+          await supabase
+            .from("patients")
+            .insert({
+              full_name: patient.trim(),
+              phone: phone.trim(),
+              city: city.trim(),
+            })
+            .select("id")
+            .single();
+
+        if (insertPatientError) throw insertPatientError;
+
+        patientId = newPatient.id;
+      }
+
+      // 3. SUBIR ARCHIVO AL STORAGE PRIVADO
+
+      const safeFileName = file.name.replace(
+        /[^a-zA-Z0-9._-]/g,
+        "_"
+      );
+
+      uploadedPath = `formulas/${patientId}/${crypto.randomUUID()}-${safeFileName}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from("formulas-medicas")
+        .upload(uploadedPath, file, {
+          contentType: file.type,
+          upsert: false,
+        });
+
+      if (uploadError) throw uploadError;
+
+      // 4. REGISTRAR FÓRMULA EN LA BASE DE DATOS
+
+      const { data: savedFormula, error: formulaError } =
+        await supabase
+          .from("medical_formulas")
+          .insert({
+            patient_id: patientId,
+            file_path: uploadedPath,
+            file_name: file.name,
+            notes: notes.trim(),
+            status: "Pendiente de revisión",
+          })
+          .select("id, created_at")
+          .single();
+
+      if (formulaError) {
+        // Intentar eliminar el archivo si falla el registro.
+        await supabase.storage
+          .from("formulas-medicas")
+          .remove([uploadedPath]);
+
+        throw formulaError;
+      }
+
+      // 5. ACTUALIZAR INTERFAZ
+
+      const newFormula: Formula = {
+        id: Date.now(),
+        dbId: savedFormula.id,
+        patient: patient.trim(),
+        phone: phone.trim(),
+        city: city.trim(),
+        fileName: file.name,
+        notes: notes.trim(),
+        status: "Pendiente de revisión",
+        date: new Date(savedFormula.created_at).toLocaleDateString(
+          "es-CO"
+        ),
+      };
+
+      setFormulas((current) => [newFormula, ...current]);
+
+      // 6. LIMPIAR FORMULARIO
+
+      setPatient("");
+      setPhone("");
+      setCity("");
+      setFileName("");
+      setFile(null);
+      setNotes("");
+      setSaveError("");
+      setShowForm(false);
+
+    } catch (error) {
+      console.error("Error al guardar fórmula:", error);
+
+      setSaveError(
+        error instanceof Error
+          ? error.message
+          : "No fue posible guardar la fórmula."
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
-  // Revisar fórmula
-  function markAsReviewed(id: number) {
+  // REVISAR FÓRMULA
+
+  async function markAsReviewed(id: number) {
+    const formula = formulas.find((item) => item.id === id);
+
+    if (!formula) return;
+
+    const supabase = createClient();
+
+    const { error } = await supabase
+      .from("medical_formulas")
+      .update({
+        status: "Revisada",
+      })
+      .eq("id", formula.dbId);
+
+    if (error) {
+      console.error("Error al actualizar fórmula:", error);
+      alert("No se pudo actualizar el estado de la fórmula.");
+      return;
+    }
+
     setFormulas((current) =>
-      current.map((formula) =>
-        formula.id === id
-          ? { ...formula, status: "Revisada" }
-          : formula
+      current.map((item) =>
+        item.id === id
+          ? { ...item, status: "Revisada" }
+          : item
       )
     );
   }
 
-  // Crear orden y actualizar estado
+  // CREAR ORDEN Y ACTUALIZAR ESTADO LOCAL
+  // La persistencia de la orden se implementará en OrderForm.
+
   function handleOrderCreated() {
     if (!selectedFormula) return;
 
@@ -129,10 +298,26 @@ export default function FabricacionPage() {
     setSelectedFormula(null);
   }
 
+  // CERRAR PANEL Y LIMPIAR CAMPOS
+
+  function closeForm() {
+    if (saving) return;
+
+    setShowForm(false);
+    setPatient("");
+    setPhone("");
+    setCity("");
+    setFileName("");
+    setFile(null);
+    setNotes("");
+    setSaveError("");
+  }
+
   return (
     <div className="space-y-8">
 
       {/* ENCABEZADO */}
+
       <section className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
         <div>
           <div className="mb-2 flex items-center gap-2 text-sm font-medium text-[#8066CC]">
@@ -160,6 +345,7 @@ export default function FabricacionPage() {
       </section>
 
       {/* INDICADORES */}
+
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard
           title="Fórmulas recibidas"
@@ -195,6 +381,7 @@ export default function FabricacionPage() {
       </section>
 
       {/* LISTA DE FÓRMULAS */}
+
       <section className="overflow-hidden rounded-3xl border border-[#EEEAF5] bg-white shadow-sm">
 
         <div className="border-b border-[#F0ECF6] p-5 sm:p-6">
@@ -212,6 +399,7 @@ export default function FabricacionPage() {
             <div className="flex flex-col gap-3 sm:flex-row">
 
               {/* BUSCADOR */}
+
               <div className="relative">
                 <Search
                   size={18}
@@ -227,6 +415,7 @@ export default function FabricacionPage() {
               </div>
 
               {/* FILTROS */}
+
               <select
                 value={filter}
                 onChange={(event) => setFilter(event.target.value)}
@@ -245,6 +434,7 @@ export default function FabricacionPage() {
         </div>
 
         {/* CONTENIDO DE LA LISTA */}
+
         {filteredFormulas.length === 0 ? (
 
           <div className="flex flex-col items-center px-6 py-16 text-center">
@@ -287,6 +477,7 @@ export default function FabricacionPage() {
               >
 
                 {/* DATOS DEL PACIENTE */}
+
                 <div className="flex min-w-0 items-start gap-4">
 
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F1ECFF] text-[#8066CC]">
@@ -322,6 +513,7 @@ export default function FabricacionPage() {
                 </div>
 
                 {/* ESTADO Y ACCIONES */}
+
                 <div className="flex flex-wrap items-center gap-3 sm:justify-end">
 
                   <span
@@ -374,13 +566,14 @@ export default function FabricacionPage() {
       </section>
 
       {/* PANEL DE NUEVA FÓRMULA */}
+
       {showForm && (
         <div className="fixed inset-0 z-50 flex justify-end">
 
           <button
             type="button"
             aria-label="Cerrar panel"
-            onClick={() => setShowForm(false)}
+            onClick={closeForm}
             className="absolute inset-0 bg-[#29213B]/35 backdrop-blur-[2px]"
           />
 
@@ -399,8 +592,9 @@ export default function FabricacionPage() {
 
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
-                className="rounded-xl p-2 text-[#9189A2] transition hover:bg-[#F5F1FA]"
+                disabled={saving}
+                onClick={closeForm}
+                className="rounded-xl p-2 text-[#9189A2] transition hover:bg-[#F5F1FA] disabled:opacity-40"
               >
                 <X size={21} />
               </button>
@@ -414,6 +608,7 @@ export default function FabricacionPage() {
               <div className="flex-1 space-y-6 p-6">
 
                 {/* PACIENTE */}
+
                 <div>
                   <div className="mb-4 flex items-center gap-2">
                     <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F1ECFF] text-[#8066CC]">
@@ -464,6 +659,7 @@ export default function FabricacionPage() {
                 </div>
 
                 {/* DOCUMENTO MÉDICO */}
+
                 <div className="border-t border-[#F0ECF6] pt-6">
 
                   <div className="mb-4 flex items-center gap-2">
@@ -492,23 +688,29 @@ export default function FabricacionPage() {
 
                     <input
                       type="file"
-                      accept="image/*,.pdf"
+                      accept=".pdf,image/jpeg,image/png,image/webp"
+                      required
                       className="hidden"
-                      onChange={(e) =>
-                        setFileName(e.target.files?.[0]?.name || "")
-                      }
+                      onChange={(e) => {
+                        const selectedFile =
+                          e.target.files?.[0] || null;
+
+                        setFile(selectedFile);
+                        setFileName(selectedFile?.name || "");
+                        setSaveError("");
+                      }}
                     />
 
                   </label>
 
                   <p className="mt-2 text-xs leading-relaxed text-[#A49BB6]">
-                    En esta primera versión solo registramos el nombre del
-                    archivo. La carga segura del documento se conectará
-                    posteriormente.
+                    Formatos permitidos: PDF, JPG, PNG y WebP.
+                    Tamaño máximo: 10 MB.
                   </p>
                 </div>
 
                 {/* OBSERVACIONES */}
+
                 <div>
                   <FormField label="Observaciones">
                     <textarea
@@ -521,35 +723,49 @@ export default function FabricacionPage() {
                   </FormField>
                 </div>
 
+                {/* INFORMACIÓN */}
+
                 <div className="rounded-2xl bg-[#F5F1FF] p-4">
                   <p className="text-sm font-semibold text-[#66528F]">
                     ¿Qué sigue?
                   </p>
 
                   <p className="mt-1 text-xs leading-relaxed text-[#8E80AC]">
-                    Al guardar, la fórmula quedará pendiente de revisión.
-                    Cuando sea validada, podrás continuar con la creación
-                    de la orden de fabricación.
+                    Al guardar, los datos del paciente y la fórmula
+                    quedarán registrados en Supabase. La fórmula
+                    quedará pendiente de revisión.
                   </p>
                 </div>
 
               </div>
 
+              {/* ERRORES */}
+
+              {saveError && (
+                <div className="mx-6 mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-600">
+                  {saveError}
+                </div>
+              )}
+
+              {/* BOTONES */}
+
               <div className="flex gap-3 border-t border-[#F0ECF6] p-5">
 
                 <button
                   type="button"
-                  onClick={() => setShowForm(false)}
-                  className="flex-1 rounded-xl border border-[#EAE5F1] px-4 py-3 text-sm font-semibold text-[#81788F] transition hover:bg-[#F9F7FC]"
+                  disabled={saving}
+                  onClick={closeForm}
+                  className="flex-1 rounded-xl border border-[#EAE5F1] px-4 py-3 text-sm font-semibold text-[#81788F] transition hover:bg-[#F9F7FC] disabled:opacity-50"
                 >
                   Cancelar
                 </button>
 
                 <button
                   type="submit"
-                  className="flex-1 rounded-xl bg-[#8066CC] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-[#8066CC]/20 transition hover:bg-[#7055BC]"
+                  disabled={saving}
+                  className="flex-1 rounded-xl bg-[#8066CC] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-[#8066CC]/20 transition hover:bg-[#7055BC] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Guardar fórmula
+                  {saving ? "Guardando..." : "Guardar fórmula"}
                 </button>
 
               </div>
@@ -559,6 +775,7 @@ export default function FabricacionPage() {
       )}
 
       {/* PANEL DE CREACIÓN DE ORDEN */}
+
       {selectedFormula && (
         <OrderForm
           formula={selectedFormula}
@@ -573,6 +790,7 @@ export default function FabricacionPage() {
 }
 
 // TARJETAS DE RESUMEN
+
 function SummaryCard({
   title,
   value,
@@ -583,7 +801,7 @@ function SummaryCard({
   title: string;
   value: number;
   description: string;
-  icon: React.ReactNode;
+  icon: ReactNode;
   color: "purple" | "orange" | "green";
 }) {
   const styles = {
@@ -618,6 +836,7 @@ function SummaryCard({
 }
 
 // CAMPOS DE FORMULARIO
+
 function FormField({
   label,
   required,
@@ -625,7 +844,7 @@ function FormField({
 }: {
   label: string;
   required?: boolean;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <label className="block space-y-2">
