@@ -10,8 +10,8 @@ import {
   type ReactNode,
 } from "react";
 
-import { createClient } from "../../../lib/subpbase/client";
 
+import { createClient } from "../../../lib/subpbase/client";
 import {
   Search,
   RefreshCw,
@@ -277,29 +277,33 @@ export default function OrdenesPage() {
   // ACTUALIZAR ESTADO
   // ==========================================
 
-  const handleStatusChange = async (
-    orderId: string,
-    newStatus: OrderStatus
-  ) => {
+ 
+const handleStatusChange = async (
+  orderId: string,
+  newStatus: OrderStatus
+) => {
+  try {
     setUpdatingStatus(true);
     setErrorMessage("");
-const { data, error } = await supabase
-  .from("manufacturing_orders")
-  .update({ status: newStatus })
-  .eq("id", orderId)
-  .select();
 
-if (error) {
-  console.error("Error actualizando estado:", error);
-  alert(`Error: ${error.message}`);
-  return;
-}
+    const { data, error } = await supabase
+      .from("manufacturing_orders")
+      .update({ status: newStatus })
+      .eq("id", orderId)
+      .select();
 
-if (!data || data.length === 0) {
-  console.error("No se actualizó ningún registro.");
-  alert("No se encontró la orden o no tienes permisos para actualizarla.");
-  return;
-}
+    if (error) {
+      console.error("Error actualizando estado:", error);
+      setErrorMessage(`No se pudo actualizar la orden: ${error.message}`);
+      return;
+    }
+
+    if (!data || data.length === 0) {
+      setErrorMessage(
+        "No se encontró la orden o no tienes permisos para actualizarla."
+      );
+      return;
+    }
 
     setOrders((current) =>
       current.map((order) =>
@@ -314,9 +318,14 @@ if (!data || data.length === 0) {
         ? { ...current, status: newStatus }
         : current
     );
-
+  } catch (error) {
+    console.error("Error inesperado:", error);
+    setErrorMessage("Ocurrió un error inesperado al actualizar la orden.");
+  } finally {
     setUpdatingStatus(false);
-  };
+  }
+};
+
 
   // ==========================================
   // BÚSQUEDA Y FILTROS

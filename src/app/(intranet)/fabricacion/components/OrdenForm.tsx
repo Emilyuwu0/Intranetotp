@@ -1,6 +1,6 @@
 
 "use client";
-
+import logoImg from "./logo-ortopedicos.webp";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { jsPDF } from "jspdf";
 import { X, Plus, Trash2, FileDown } from "lucide-react";
@@ -51,6 +51,56 @@ const today = () => {
   return local.toISOString().slice(0, 10);
 };
 
+// Calcula una fecha futura usando días calendario.
+const addDays = (dateString: string, days: number) => {
+  const [year, month, day] = dateString.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+
+  date.setDate(date.getDate() + days);
+
+  const resultYear = date.getFullYear();
+  const resultMonth = String(date.getMonth() + 1).padStart(2, "0");
+  const resultDay = String(date.getDate()).padStart(2, "0");
+
+  return `${resultYear}-${resultMonth}-${resultDay}`;
+};
+
+// Convierte el logo WEBP a PNG para utilizarlo en jsPDF.
+async function loadImageAsPngDataUrl(
+  url: string
+): Promise<{ data: string; width: number; height: number }> {
+  const response = await fetch(url, { cache: "force-cache" });
+  if (!response.ok) {
+    throw new Error(`No se pudo cargar el logo (${response.status}).`);
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+
+  try {
+    const image = new Image();
+    image.src = objectUrl;
+    await image.decode();
+
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("No se pudo preparar el logo.");
+
+    context.drawImage(image, 0, 0);
+
+    return {
+      data: canvas.toDataURL("image/png"),
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export default function OrderForm({
   formula,
   formulaId,
@@ -60,8 +110,15 @@ export default function OrderForm({
   const [documentNumber, setDocumentNumber] = useState("");
   const [address, setAddress] = useState("");
   const [email, setEmail] = useState("");
+
   const [elaborationDate] = useState(today());
-  const [deliveryDate, setDeliveryDate] = useState("");
+  const [deliveryDays, setDeliveryDays] = useState("6");
+
+  const deliveryDate = addDays(
+    elaborationDate,
+    Number(deliveryDays)
+  );
+
   const [shipping, setShipping] = useState("0");
   const [responsible, setResponsible] = useState("");
   const [pairs, setPairs] = useState<Pair[]>([{ ...emptyPair }]);
@@ -76,7 +133,11 @@ export default function OrderForm({
 
   const total = subtotal + (Number(shipping) || 0);
 
-  function updatePair(index: number, field: keyof Pair, value: string) {
+  function updatePair(
+    index: number,
+    field: keyof Pair,
+    value: string
+  ) {
     setPairs((current) =>
       current.map((pair, i) =>
         i === index ? { ...pair, [field]: value } : pair
@@ -98,7 +159,7 @@ export default function OrderForm({
   // GENERAR PDF
   // ==========================================
 
-  function generatePDF(orderNumber: string) {
+  async function generatePDF(orderNumber: string) {
     const doc = new jsPDF();
     const pageWidth = doc.internal.pageSize.getWidth();
     const margin = 16;
@@ -110,29 +171,62 @@ export default function OrderForm({
       y += 8;
     };
 
-    // Encabezado de la empresa
+       // ==========================================
+    // ENCABEZADO DE LA EMPRESA
+    // ==========================================
+
+   const logoUrl = logoImg.src;// archivo en /public
+
+    try {
+      const logo = await loadImageAsPngDataUrl(logoUrl);
+
+      // Ajusta el logo a un máximo de 52 x 24 mm sin deformarlo.
+      const maxW = 52;
+      const maxH = 24;
+      const ratio = Math.min(maxW / logo.width, maxH / logo.height);
+      const w = logo.width * ratio;
+      const h = logo.height * ratio;
+
+      doc.addImage(logo.data, "PNG", margin, 10, w, h);
+    } catch (error) {
+      console.warn("No se pudo cargar el logo:", error);
+    }
+
+    // Información de la empresa a la derecha.
+    const companyTextX = 76;
+
     doc.setFont("helvetica", "bold");
     doc.setFontSize(15);
     doc.setTextColor(22, 143, 218);
-    doc.text("ORTOPEDICOS Y SALUD SAS", margin, y);
+    doc.text("ORTOPEDICOS Y SALUD SAS", companyTextX, y);
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     doc.setTextColor(100, 115, 125);
 
     y += 6;
-    doc.text("NIT 901633467-0", margin, y);
+    doc.text("NIT 901633467-0", companyTextX, y);
+
     y += 5;
-    doc.text("Calle 72A # 62 - 14, Bogota", margin, y);
+    doc.text("Calle 72A # 62 - 14, Bogota", companyTextX, y);
+
     y += 5;
-    doc.text("Telefono: 300-8123278", margin, y);
+    doc.text("Telefono: 300-8123278", companyTextX, y);
+
     y += 5;
-    doc.text("ortopedicosysalud@gmail.com", margin, y);
+    doc.text("ortopedicosysalud@gmail.com", companyTextX, y);
+
     y += 5;
-    doc.text("www.ortopedicos.co", margin, y);
+    doc.textWithLink("www.ortopedicos.co", companyTextX, y, {
+  url: "https://www.ortopedicos.co",
+});
 
     y += 10;
     addLine();
+
+    // ==========================================
+    // TÍTULO DE LA ORDEN
+    // ==========================================
 
     doc.setFont("helvetica", "bold");
     doc.setFontSize(14);
@@ -147,11 +241,15 @@ export default function OrderForm({
     y += 12;
     addLine();
 
-    // Datos del cliente
+    // ==========================================
+    // DATOS DEL CLIENTE
+    // ==========================================
+
     doc.setFontSize(10);
     doc.setTextColor(38, 55, 70);
     doc.setFont("helvetica", "bold");
     doc.text("DATOS DEL CLIENTE", margin, y);
+
     y += 7;
 
     doc.setFont("helvetica", "normal");
@@ -161,6 +259,7 @@ export default function OrderForm({
 
     doc.text(`Cliente: ${formula.patient}`, leftX, y);
     doc.text(`Telefono: ${formula.phone}`, rightX, y);
+
     y += 7;
 
     doc.text(
@@ -168,18 +267,35 @@ export default function OrderForm({
       leftX,
       y
     );
+
     doc.text(`Ciudad: ${formula.city}`, rightX, y);
+
     y += 7;
 
-    doc.text(`Direccion: ${address || "No registrada"}`, leftX, y);
-    y += 7;
-
-    doc.text(`Correo: ${email || "No registrado"}`, leftX, y);
-    y += 7;
-
-    doc.text(`Fecha elaboracion: ${elaborationDate}`, leftX, y);
     doc.text(
-      `Fecha de entrega: ${deliveryDate || "Por definir"}`,
+      `Direccion: ${address || "No registrada"}`,
+      leftX,
+      y
+    );
+
+    y += 7;
+
+    doc.text(
+      `Correo: ${email || "No registrado"}`,
+      leftX,
+      y
+    );
+
+    y += 7;
+
+    doc.text(
+      `Fecha elaboracion: ${elaborationDate}`,
+      leftX,
+      y
+    );
+
+    doc.text(
+      `Fecha de entrega: ${deliveryDate}`,
       rightX,
       y
     );
@@ -187,15 +303,20 @@ export default function OrderForm({
     y += 12;
     addLine();
 
-    // Productos
+    // ==========================================
+    // PRODUCTOS
+    // ==========================================
+
     doc.setFont("helvetica", "bold");
     doc.text("CANT.", margin, y);
     doc.text("PRODUCTO / ESPECIFICACIONES", 34, y);
+
     doc.text("PRECIO", pageWidth - margin, y, {
       align: "right",
     });
 
     y += 7;
+
     doc.setFont("helvetica", "normal");
 
     pairs.forEach((pair) => {
@@ -208,7 +329,9 @@ export default function OrderForm({
         pair.product,
         pair.material ? `Material: ${pair.material}` : "",
         pair.size ? `Talla: ${pair.size}` : "",
-        pair.instructions ? `Indicaciones: ${pair.instructions}` : "",
+        pair.instructions
+          ? `Indicaciones: ${pair.instructions}`
+          : "",
       ].filter(Boolean);
 
       doc.text("1 par", margin, y);
@@ -222,6 +345,7 @@ export default function OrderForm({
       );
 
       y += 5;
+
       doc.setFontSize(8);
       doc.setTextColor(100, 115, 125);
 
@@ -233,28 +357,39 @@ export default function OrderForm({
 
       doc.setFontSize(10);
       doc.setTextColor(38, 55, 70);
+
       y += 5;
     });
 
     y += 3;
     addLine();
 
-    // Totales
+    // ==========================================
+    // TOTALES
+    // ==========================================
+
     doc.setFont("helvetica", "normal");
 
     doc.text("Subtotal:", 125, y);
-    doc.text(money(subtotal), pageWidth - margin, y, {
-      align: "right",
-    });
+
+    doc.text(
+      money(subtotal),
+      pageWidth - margin,
+      y,
+      { align: "right" }
+    );
+
     y += 7;
 
     doc.text("Envio:", 125, y);
+
     doc.text(
       money(Number(shipping) || 0),
       pageWidth - margin,
       y,
       { align: "right" }
     );
+
     y += 8;
 
     doc.setFont("helvetica", "bold");
@@ -262,9 +397,13 @@ export default function OrderForm({
     doc.setTextColor(86, 143, 29);
 
     doc.text("TOTAL:", 125, y);
-    doc.text(money(total), pageWidth - margin, y, {
-      align: "right",
-    });
+
+    doc.text(
+      money(total),
+      pageWidth - margin,
+      y,
+      { align: "right" }
+    );
 
     y += 15;
 
@@ -273,18 +412,26 @@ export default function OrderForm({
       y = 20;
     }
 
-    // Responsable
+    // ==========================================
+    // RESPONSABLE
+    // ==========================================
+
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10);
     doc.setTextColor(38, 55, 70);
     doc.text("RESPONSABLE", margin, y);
+
     y += 6;
 
     doc.setFont("helvetica", "normal");
     doc.text(responsible || "Por asignar", margin, y);
+
     y += 12;
 
-    // Tiempo estimado
+    // ==========================================
+    // TIEMPO ESTIMADO
+    // ==========================================
+
     if (y > 255) {
       doc.addPage();
       y = 20;
@@ -292,13 +439,14 @@ export default function OrderForm({
 
     doc.setFont("helvetica", "bold");
     doc.text("TIEMPO ESTIMADO DE ELABORACION", margin, y);
+
     y += 6;
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
 
     const note =
-      "La fabricacion de las plantillas ortopedicas tiene un tiempo aproximado de 10 a 12 dias habiles. Cada par es elaborado cuidadosamente segun las especificaciones solicitadas, con el objetivo de garantizar un producto bien terminado y adecuado para su uso.";
+      `La fecha estimada de entrega es de ${deliveryDays} dias calendario a partir de la fecha de elaboracion. Fecha estimada: ${deliveryDate}. Cada par es elaborado cuidadosamente segun las especificaciones solicitadas, con el objetivo de garantizar un producto bien terminado y adecuado para su uso.`;
 
     const noteLines = doc.splitTextToSize(
       note,
@@ -306,6 +454,10 @@ export default function OrderForm({
     );
 
     doc.text(noteLines, margin, y);
+
+    // ==========================================
+    // NOMBRE DEL ARCHIVO
+    // ==========================================
 
     const safeName = formula.patient
       .normalize("NFD")
@@ -330,7 +482,9 @@ export default function OrderForm({
     setErrorMessage("");
 
     if (!formulaId) {
-      setErrorMessage("No se encontró el identificador de la fórmula médica.");
+      setErrorMessage(
+        "No se encontró el identificador de la fórmula médica."
+      );
       return;
     }
 
@@ -346,7 +500,7 @@ export default function OrderForm({
     try {
       const supabase = createClient();
 
-      // Verificar sesión
+      // Verificar sesión.
       const {
         data: { user },
         error: authError,
@@ -358,7 +512,7 @@ export default function OrderForm({
         );
       }
 
-      // Llamar a la función SQL
+      // Guardar la orden en Supabase.
       const { data, error } = await supabase.rpc(
         "create_manufacturing_order",
         {
@@ -390,10 +544,10 @@ export default function OrderForm({
 
       savedOrderNumber = String(result.created_order_number);
 
-      // Generar PDF con el consecutivo real
-      generatePDF(savedOrderNumber);
+      // Generar PDF con el consecutivo real.
+      await generatePDF(savedOrderNumber);
 
-      // Avisar al componente padre
+      // Avisar al componente padre.
       onCreated(savedOrderNumber);
     } catch (error: unknown) {
       console.error("ERROR CREANDO ORDEN:", error);
@@ -417,6 +571,10 @@ export default function OrderForm({
       setSaving(false);
     }
   }
+
+  // ==========================================
+  // INTERFAZ
+  // ==========================================
 
   return (
     <div className="fixed inset-0 z-[60] flex justify-end">
@@ -537,14 +695,24 @@ export default function OrderForm({
                   />
                 </Field>
 
-                <Field label="Fecha de entrega">
+                <Field label="Tiempo de entrega">
+                  <select
+                    required
+                    value={deliveryDays}
+                    onChange={(e) => setDeliveryDays(e.target.value)}
+                    className="order-input"
+                  >
+                    <option value="6">6 días calendario</option>
+                    <option value="8">8 días calendario</option>
+                  </select>
+                </Field>
+
+                <Field label="Fecha de entrega estimada">
                   <input
                     type="date"
-                    required
-                    min={elaborationDate}
                     value={deliveryDate}
-                    onChange={(e) => setDeliveryDate(e.target.value)}
-                    className="order-input"
+                    readOnly
+                    className="order-input bg-[#F7FAFC]"
                   />
                 </Field>
               </div>
@@ -610,15 +778,20 @@ export default function OrderForm({
                     </Field>
 
                     <Field label="Material">
-                      <input
+                      <select
                         required
                         value={pair.material}
                         onChange={(e) =>
                           updatePair(index, "material", e.target.value)
                         }
-                        placeholder="Ej. Plastazote, EVA..."
                         className="order-input"
-                      />
+                      >
+                        <option value="">Selecciona un material</option>
+                        <option value="Silicona">Silicona</option>
+                        <option value="Plastazote">Plastazote</option>
+                        <option value="EVA">EVA</option>
+                        <option value="Semirrigido">Semirrigido</option>
+                      </select>
                     </Field>
 
                     <Field label="Talla">
@@ -676,12 +849,18 @@ export default function OrderForm({
               </Field>
 
               <Field label="Responsable">
-                <input
+                <select
+                  required
                   value={responsible}
                   onChange={(e) => setResponsible(e.target.value)}
-                  placeholder="Nombre del responsable"
                   className="order-input"
-                />
+                >
+                  <option value="">Selecciona un responsable</option>
+                  <option value="Paola">Paola</option>
+                  <option value="Sthepanie">Sthepanie</option>
+                  <option value="Carlos">Carlos</option>
+                  <option value="Emily">Emily</option>
+                </select>
               </Field>
             </section>
 
