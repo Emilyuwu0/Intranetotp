@@ -3,20 +3,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import {
   LayoutDashboard,
   Users,
+  Package,
   ShoppingBag,
   Factory,
   ClipboardList,
-  Truck,
-  AlertCircle,
   Settings,
   LogOut,
   HeartPulse,
   Sparkles,
   ChevronRight,
-  
 } from "lucide-react";
 
 const menuItems = [
@@ -29,26 +28,34 @@ const menuItems = [
   {
     title: "GESTIÓN",
     items: [
+      { name: "Productos", href: "/productos", icon: Package },
       { name: "Clientes", href: "/clientes", icon: Users },
       { name: "Pedidos", href: "/pedidos", icon: ShoppingBag },
       { name: "Fabricación", href: "/fabricacion", icon: Factory },
       { name: "Órdenes", href: "/ordenes", icon: ClipboardList },
-/*       { name: "Despachos", href: "/despachos", icon: Truck },
-      { name: "Incidencias", href: "/incidencias", icon: AlertCircle }, */
     ],
   },
 ];
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   return (
     <aside className="flex h-screen w-64 shrink-0 flex-col border-r border-[#E7EEF3] bg-white px-4 py-5">
 
       {/* MARCA */}
       <div className="mb-9 flex items-center gap-3 px-2">
-        <div className="flex h-12 w-12 items-center ">
-       <img src="https://ortopedicos.co/wp-content/uploads/2026/11/Branding-Ortopedicos-y-Salud.png" alt="Logo" className="h-full w-full object-contain" />
+        <div className="flex h-12 w-12 items-center">
+          <img
+            src="https://ortopedicos.co/wp-content/uploads/2026/11/Branding-Ortopedicos-y-Salud.png"
+            alt="Logo Ortopédicos y Salud"
+            className="h-full w-full object-contain"
+          />
         </div>
 
         <div>
@@ -92,8 +99,9 @@ export default function Sidebar() {
                 const Icon = item.icon;
 
                 const active =
-                  pathname === item.href ||
-                  pathname.startsWith(`${item.href}/`);
+                  mounted &&
+                  (pathname === item.href ||
+                    pathname.startsWith(`${item.href}/`));
 
                 return (
                   <Link
