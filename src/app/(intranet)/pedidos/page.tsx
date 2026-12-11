@@ -13,16 +13,12 @@ import {
   X,
   Trash2,
   UserPlus,
-  CalendarDays,
   CreditCard,
   Package,
-  BriefcaseBusiness,
   RefreshCw,
   CheckCircle2,
   Clock3,
-  AlertCircle,
   ChevronDown,
-  Truck,
   Receipt,
 } from "lucide-react";
 import { jsPDF } from "jspdf";
@@ -132,10 +128,10 @@ const emptyItem = (): OrderItem => ({
   notes: "",
 });
 
-const emptyPayment = (): Payment => ({
+const emptyPayment = (paymentDate = ""): Payment => ({
   amount: 0,
   payment_method: "Transferencia",
-  payment_date: today(),
+  payment_date: paymentDate,
   reference: "",
   notes: "",
 });
@@ -183,6 +179,8 @@ export default function PedidosPage() {
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [notice, setNotice] = useState("");
 
+  const [currentDate, setCurrentDate] = useState("");
+
   const [customerMode, setCustomerMode] = useState<"existing" | "new">(
     "existing"
   );
@@ -215,9 +213,7 @@ export default function PedidosPage() {
     const [patientsResult, ordersResult] = await Promise.all([
       supabase
         .from("patients")
-        .select(
-          "id, full_name, phone, city, document_number, address, email"
-        )
+        .select("id, full_name, phone, city, document_number, address, email")
         .order("full_name"),
       supabase
         .from("orders")
@@ -252,6 +248,12 @@ export default function PedidosPage() {
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    const date = today();
+    setCurrentDate(date);
+    setNewPayment(emptyPayment(date));
+  }, []);
+
   const resetForm = () => {
     setCustomerMode("existing");
     setCustomerId("");
@@ -271,6 +273,7 @@ export default function PedidosPage() {
     setTax(0);
     setItems([emptyItem()]);
     setPayments([]);
+    setShowPaymentForm(false);
     setShowForm(false);
   };
 
@@ -328,11 +331,14 @@ export default function PedidosPage() {
     const active = orders.filter(
       (order) => !["Entregado", "Cancelado"].includes(order.status)
     );
+
     const totalSales = orders
       .filter((order) => order.status !== "Cancelado")
       .reduce((sum, order) => sum + Number(order.total || 0), 0);
+
     const pending = orders.filter(
-      (order) => order.payment_status !== "Pagado" && order.status !== "Cancelado"
+      (order) =>
+        order.payment_status !== "Pagado" && order.status !== "Cancelado"
     );
 
     return {
@@ -377,7 +383,7 @@ export default function PedidosPage() {
     }
 
     setPayments((current) => [...current, { ...newPayment }]);
-    setNewPayment(emptyPayment());
+    setNewPayment(emptyPayment(currentDate || today()));
     setShowPaymentForm(false);
     setNotice("");
   };
@@ -430,7 +436,6 @@ export default function PedidosPage() {
     try {
       let finalCustomerId = customerId;
 
-      // Crear el cliente desde el mismo formulario, si corresponde.
       if (customerMode === "new") {
         const { data: customer, error: customerError } = await supabase
           .from("patients")
@@ -527,31 +532,85 @@ export default function PedidosPage() {
       setNotice(`¡Pedido #${createdOrder.order_number} creado correctamente!`);
     } catch (error: any) {
       console.error("Error creando pedido:", error);
-      setNotice(
-        error?.message || "Ocurrió un error al crear el pedido."
-      );
+      setNotice(error?.message || "Ocurrió un error al crear el pedido.");
     } finally {
       setSaving(false);
     }
   };
 
-  const changeOrderStatus = async (order: Order, newStatus: string) => {
-    const { error } = await supabase
+
+const changeOrderStatus = async (order: Order, newStatus: string) => {
+  setNotice("");
+
+  try {
+    // 1. Actualizar el estado del pedido comercial
+    const { error: statusError } = await supabase
       .from("orders")
       .update({ status: newStatus })
       .eq("id", order.id);
 
-    if (error) {
-      setNotice("No fue posible actualizar el estado.");
+    if (statusError) {
+      console.error("Error actualizando pedido:", statusError);
+      setNotice(`No fue posible actualizar el pedido: ${statusError.message}`);
       return;
     }
 
+    // 2. Si el pedido queda Listo, crear su despacho si no existe
+    if (newStatus === "Listo") {
+      const { error: shipmentError } = await supabase
+        .from("shipments")
+        .upsert(
+          {
+            order_id: order.id,
+            status: "Pendiente",
+            shipping_address: order.patients?.address || null,
+            city: order.patients?.city || null,
+            responsible: order.responsible || null,
+          },
+          {
+            onConflict: "order_id",
+            ignoreDuplicates: true,
+          }
+        );
+
+      if (shipmentError) {
+        console.error("Error creando despacho:", shipmentError);
+
+        await loadData();
+
+        setSelectedOrder((current) =>
+          current?.id === order.id
+            ? { ...current, status: newStatus }
+            : current
+        );
+
+        setNotice(
+          `El pedido se actualizó a Listo, pero no se pudo crear el despacho: ${shipmentError.message}`
+        );
+        return;
+      }
+    }
+
+    // 3. Actualizar la información en pantalla
     await loadData();
 
-    if (selectedOrder?.id === order.id) {
-      setSelectedOrder({ ...selectedOrder, status: newStatus });
-    }
-  };
+    setSelectedOrder((current) =>
+      current?.id === order.id
+        ? { ...current, status: newStatus }
+        : current
+    );
+
+    setNotice(
+      newStatus === "Listo"
+        ? "¡Pedido actualizado! Su despacho ya está registrado o se creó correctamente."
+        : "Estado del pedido actualizado correctamente."
+    );
+  } catch (error) {
+    console.error("Error inesperado:", error);
+    setNotice("Ocurrió un error inesperado al actualizar el pedido.");
+  }
+};
+
 
   const registerPayment = async () => {
     if (!selectedOrder || Number(newPayment.amount) <= 0) {
@@ -563,6 +622,7 @@ export default function PedidosPage() {
       (sum, payment) => sum + Number(payment.amount),
       0
     );
+
     const balance = Math.max(0, Number(selectedOrder.total) - alreadyPaid);
 
     if (Number(newPayment.amount) > balance) {
@@ -592,6 +652,7 @@ export default function PedidosPage() {
     }
 
     const newPaid = alreadyPaid + Number(newPayment.amount);
+
     const newPaymentStatus = paymentStatus(
       Number(selectedOrder.total),
       newPaid
@@ -606,9 +667,10 @@ export default function PedidosPage() {
       setNotice("El abono se guardó, pero no se pudo actualizar su estado.");
     }
 
-    setNewPayment(emptyPayment());
+    setNewPayment(emptyPayment(currentDate || today()));
     setAddingPayment(false);
     setShowPaymentForm(false);
+
     await loadData();
 
     const { data: refreshed } = await supabase
@@ -625,7 +687,12 @@ export default function PedidosPage() {
       .single();
 
     if (refreshed) setSelectedOrder(refreshed as Order);
-    setNotice("Abono registrado correctamente.");
+
+    setNotice(
+      updateError
+        ? "El abono se guardó, pero no se pudo actualizar su estado."
+        : "Abono registrado correctamente."
+    );
   };
 
   const downloadPDF = async (order: Order) => {
@@ -701,8 +768,16 @@ export default function PedidosPage() {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(65, 75, 85);
-    doc.text(`Nombre: ${customer?.full_name || "No disponible"}`, margin + 5, y + 9);
-    doc.text(`Teléfono: ${customer?.phone || "No registrado"}`, margin + 5, y + 15);
+    doc.text(
+      `Nombre: ${customer?.full_name || "No disponible"}`,
+      margin + 5,
+      y + 9
+    );
+    doc.text(
+      `Teléfono: ${customer?.phone || "No registrado"}`,
+      margin + 5,
+      y + 15
+    );
     doc.text(
       `Documento: ${customer?.document_number || "No registrado"}`,
       pageWidth / 2,
@@ -762,6 +837,7 @@ export default function PedidosPage() {
       const description = `${item.product_name}${
         item.description ? ` - ${item.description}` : ""
       }`;
+
       const lines = doc.splitTextToSize(description, 61);
       const rowHeight = Math.max(9, lines.length * 4 + 3);
 
@@ -802,7 +878,11 @@ export default function PedidosPage() {
     totalRows.forEach(([label, value], index) => {
       doc.setFont("helvetica", index === 4 ? "bold" : "normal");
       doc.setFontSize(index === 4 ? 11 : 8);
-      doc.setTextColor(index === 4 ? 22 : 65, index === 4 ? 143 : 75, index === 4 ? 218 : 85);
+      doc.setTextColor(
+        index === 4 ? 22 : 65,
+        index === 4 ? 143 : 75,
+        index === 4 ? 218 : 85
+      );
       doc.text(label, totalsX, y);
       doc.text(value, totalsValueX, y, { align: "right" });
       y += index === 4 ? 9 : 6;
@@ -815,6 +895,7 @@ export default function PedidosPage() {
       (sum, payment) => sum + Number(payment.amount),
       0
     );
+
     const balance = Math.max(0, Number(order.total) - paid);
 
     doc.setFont("helvetica", "bold");
@@ -874,12 +955,16 @@ export default function PedidosPage() {
       doc.text("OBSERVACIONES", margin, y);
       y += 5;
       doc.setFont("helvetica", "normal");
-      const noteLines = doc.splitTextToSize(order.notes, pageWidth - margin * 2);
+      const noteLines = doc.splitTextToSize(
+        order.notes,
+        pageWidth - margin * 2
+      );
       doc.text(noteLines, margin, y);
       y += noteLines.length * 4;
     }
 
     const pageCount = doc.getNumberOfPages();
+
     for (let page = 1; page <= pageCount; page++) {
       doc.setPage(page);
       doc.setDrawColor(220, 225, 230);
@@ -891,9 +976,12 @@ export default function PedidosPage() {
         margin,
         pageHeight - 8
       );
-      doc.text(`Página ${page} de ${pageCount}`, pageWidth - margin, pageHeight - 8, {
-        align: "right",
-      });
+      doc.text(
+        `Página ${page} de ${pageCount}`,
+        pageWidth - margin,
+        pageHeight - 8,
+        { align: "right" }
+      );
     }
 
     doc.save(`PEDIDO-${order.order_number}.pdf`);
@@ -922,17 +1010,17 @@ export default function PedidosPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f7f7fc] p-4 md:p-7">
+    <div className="min-h-screen bg-[#F5FAFD] p-4 md:p-7">
       <div className="mx-auto max-w-[1500px] space-y-6">
 
         {/* Encabezado */}
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
           <div>
-            <div className="mb-2 flex items-center gap-2 text-sm font-medium text-[#8b80b8]">
+            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-[#3FB9FE]">
               <ShoppingBag size={16} />
               Gestión comercial
             </div>
-            <h1 className="text-3xl font-bold tracking-tight text-[#26334a]">
+            <h1 className="text-3xl font-bold tracking-tight text-[#17354A]">
               Pedidos
             </h1>
             <p className="mt-1 text-sm text-slate-500">
@@ -943,17 +1031,18 @@ export default function PedidosPage() {
           <div className="flex flex-wrap gap-2">
             <button
               onClick={loadData}
-              className="flex items-center gap-2 rounded-xl border border-[#e5e1f2] bg-white px-4 py-3 text-sm font-semibold text-[#756b9d] transition hover:bg-[#f7f4ff]"
+              className="flex items-center gap-2 rounded-xl border border-[#DCE8EF] bg-white px-4 py-3 text-sm font-semibold text-[#17354A] transition hover:border-[#3FB9FE] hover:bg-[#E8F7FF]"
             >
               <RefreshCw size={16} />
               Actualizar
             </button>
+
             <button
               onClick={() => {
                 setNotice("");
                 setShowForm(true);
               }}
-              className="flex items-center gap-2 rounded-xl bg-[#8b7ac8] px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-[#8b7ac8]/20 transition hover:bg-[#7867b7]"
+              className="flex items-center gap-2 rounded-xl bg-[#3FB9FE] px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-[#3FB9FE]/20 transition hover:bg-[#1179BA]"
             >
               <Plus size={18} />
               Crear pedido
@@ -963,9 +1052,9 @@ export default function PedidosPage() {
 
         {/* Notificaciones */}
         {notice && (
-          <div className="flex items-start justify-between gap-3 rounded-xl border border-[#e7e0f8] bg-[#f1edff] px-4 py-3 text-sm text-[#66558f]">
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-[#B9E2F5] bg-[#E8F7FF] px-4 py-3 text-sm text-[#17354A]">
             <span>{notice}</span>
-            <button onClick={() => setNotice("")}>
+            <button onClick={() => setNotice("")} className="text-[#3FB9FE]">
               <X size={17} />
             </button>
           </div>
@@ -978,14 +1067,14 @@ export default function PedidosPage() {
             value={stats.total}
             subtitle="Todos los pedidos"
             icon={<ShoppingBag size={21} />}
-            color="lavender"
+            color="blue"
           />
           <StatCard
             title="Pedidos activos"
             value={stats.active}
             subtitle="En gestión o pendientes"
             icon={<Clock3 size={21} />}
-            color="blue"
+            color="sky"
           />
           <StatCard
             title="Valor de pedidos"
@@ -999,15 +1088,15 @@ export default function PedidosPage() {
             value={stats.pending}
             subtitle="Pedidos con saldo por cobrar"
             icon={<CreditCard size={21} />}
-            color="peach"
+            color="amber"
           />
         </div>
 
         {/* Listado */}
-        <section className="overflow-hidden rounded-2xl border border-[#ebe8f3] bg-white shadow-sm">
-          <div className="flex flex-col gap-4 border-b border-[#f0edf6] p-5 lg:flex-row lg:items-center lg:justify-between">
+        <section className="overflow-hidden rounded-2xl border border-[#E1EBF1] bg-white shadow-sm">
+          <div className="flex flex-col gap-4 border-b border-[#EAF0F4] p-5 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <h2 className="font-bold text-[#303b52]">Listado de pedidos</h2>
+              <h2 className="font-bold text-[#17354A]">Listado de pedidos</h2>
               <p className="mt-1 text-xs text-slate-400">
                 Consulta y administra los pedidos registrados.
               </p>
@@ -1023,7 +1112,7 @@ export default function PedidosPage() {
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Buscar pedido o cliente..."
-                  className="w-full rounded-xl border border-[#e8e5ef] bg-[#fbfaff] py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-[#a99bd9] sm:w-72"
+                  className="w-full rounded-xl border border-[#DCE8EF] bg-white py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-[#3FB9FE] focus:ring-2 focus:ring-[#3FB9FE]/10 sm:w-72"
                 />
               </div>
 
@@ -1031,7 +1120,7 @@ export default function PedidosPage() {
                 <select
                   value={statusFilter}
                   onChange={(event) => setStatusFilter(event.target.value)}
-                  className="w-full appearance-none rounded-xl border border-[#e8e5ef] bg-[#fbfaff] py-2.5 pl-3 pr-9 text-sm text-slate-600 outline-none focus:border-[#a99bd9] sm:w-44"
+                  className="w-full appearance-none rounded-xl border border-[#DCE8EF] bg-white py-2.5 pl-3 pr-9 text-sm text-slate-600 outline-none focus:border-[#3FB9FE] sm:w-44"
                 >
                   <option value="Todos">Todos los estados</option>
                   {STATUS_OPTIONS.map((option) => (
@@ -1055,10 +1144,10 @@ export default function PedidosPage() {
             </div>
           ) : filteredOrders.length === 0 ? (
             <div className="flex min-h-72 flex-col items-center justify-center px-5 text-center">
-              <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#f2effb] text-[#9485c8]">
+              <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#E8F7FF] text-[#3FB9FE]">
                 <ShoppingBag size={29} />
               </div>
-              <h3 className="font-semibold text-[#38435a]">
+              <h3 className="font-semibold text-[#17354A]">
                 {search || statusFilter !== "Todos"
                   ? "No encontramos pedidos"
                   : "Todavía no hay pedidos"}
@@ -1071,7 +1160,7 @@ export default function PedidosPage() {
               {!search && statusFilter === "Todos" && (
                 <button
                   onClick={() => setShowForm(true)}
-                  className="mt-5 flex items-center gap-2 rounded-xl bg-[#8b7ac8] px-4 py-2.5 text-sm font-semibold text-white"
+                  className="mt-5 flex items-center gap-2 rounded-xl bg-[#3FB9FE] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1179BA]"
                 >
                   <Plus size={16} />
                   Crear primer pedido
@@ -1082,7 +1171,7 @@ export default function PedidosPage() {
             <>
               <div className="hidden overflow-x-auto md:block">
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-[#faf9fd] text-xs uppercase tracking-wide text-slate-400">
+                  <thead className="bg-[#F5FAFD] text-xs uppercase tracking-wide text-slate-500">
                     <tr>
                       <th className="px-5 py-4 font-semibold">Pedido</th>
                       <th className="px-5 py-4 font-semibold">Cliente</th>
@@ -1094,19 +1183,19 @@ export default function PedidosPage() {
                       <th className="px-5 py-4 text-right font-semibold">Acciones</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#f1eff6]">
+                  <tbody className="divide-y divide-[#EAF0F4]">
                     {filteredOrders.map((order) => (
                       <tr
                         key={order.id}
-                        className="transition hover:bg-[#fcfbff]"
+                        className="transition hover:bg-[#F8FCFE]"
                       >
                         <td className="px-5 py-4">
-                          <span className="font-bold text-[#7869ad]">
+                          <span className="font-bold text-[#3FB9FE]">
                             #{order.order_number}
                           </span>
                         </td>
                         <td className="px-5 py-4">
-                          <p className="font-semibold text-[#354056]">
+                          <p className="font-semibold text-[#17354A]">
                             {order.patients?.full_name || "Cliente no disponible"}
                           </p>
                           <p className="mt-1 text-xs text-slate-400">
@@ -1119,7 +1208,7 @@ export default function PedidosPage() {
                         <td className="px-5 py-4 text-slate-500">
                           {formatDate(order.delivery_date)}
                         </td>
-                        <td className="px-5 py-4 font-semibold text-[#354056]">
+                        <td className="px-5 py-4 font-semibold text-[#17354A]">
                           {money(order.total)}
                         </td>
                         <td className="px-5 py-4">
@@ -1133,14 +1222,14 @@ export default function PedidosPage() {
                             <button
                               onClick={() => openOrder(order)}
                               title="Ver detalle"
-                              className="rounded-lg p-2 text-[#8b7ac8] transition hover:bg-[#f1edff]"
+                              className="rounded-lg p-2 text-[#3FB9FE] transition hover:bg-[#E8F7FF]"
                             >
                               <Eye size={17} />
                             </button>
                             <button
                               onClick={() => downloadPDF(order)}
                               title="Descargar PDF"
-                              className="rounded-lg p-2 text-[#398fc1] transition hover:bg-[#eaf6fd]"
+                              className="rounded-lg p-2 text-[#69A132] transition hover:bg-[#E7F6EE]"
                             >
                               <Download size={17} />
                             </button>
@@ -1156,14 +1245,14 @@ export default function PedidosPage() {
                 {filteredOrders.map((order) => (
                   <div
                     key={order.id}
-                    className="rounded-xl border border-[#eeeaf6] p-4"
+                    className="rounded-xl border border-[#E1EBF1] bg-white p-4"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="font-bold text-[#7869ad]">
+                        <p className="font-bold text-[#3FB9FE]">
                           Pedido #{order.order_number}
                         </p>
-                        <p className="mt-1 font-semibold text-[#354056]">
+                        <p className="mt-1 font-semibold text-[#17354A]">
                           {order.patients?.full_name || "Cliente no disponible"}
                         </p>
                         <p className="mt-1 text-xs text-slate-400">
@@ -1187,7 +1276,7 @@ export default function PedidosPage() {
                       </div>
                       <div>
                         <p className="text-slate-400">Total</p>
-                        <p className="mt-1 font-bold text-[#354056]">
+                        <p className="mt-1 font-bold text-[#17354A]">
                           {money(order.total)}
                         </p>
                       </div>
@@ -1198,16 +1287,16 @@ export default function PedidosPage() {
                         </div>
                       </div>
                     </div>
-                    <div className="mt-4 flex gap-2 border-t border-[#f1eff6] pt-3">
+                    <div className="mt-4 flex gap-2 border-t border-[#EAF0F4] pt-3">
                       <button
                         onClick={() => openOrder(order)}
-                        className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#f2effb] py-2 text-xs font-semibold text-[#7869ad]"
+                        className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#E8F7FF] py-2 text-xs font-semibold text-[#3FB9FE]"
                       >
                         <Eye size={15} /> Ver detalle
                       </button>
                       <button
                         onClick={() => downloadPDF(order)}
-                        className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#eaf6fd] py-2 text-xs font-semibold text-[#398fc1]"
+                        className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#E7F6EE] py-2 text-xs font-semibold text-[#568A27]"
                       >
                         <Download size={15} /> PDF
                       </button>
@@ -1218,7 +1307,7 @@ export default function PedidosPage() {
             </>
           )}
 
-          <div className="border-t border-[#f0edf6] px-5 py-3 text-xs text-slate-400">
+          <div className="border-t border-[#EAF0F4] px-5 py-3 text-xs text-slate-400">
             Mostrando {filteredOrders.length} de {orders.length} pedidos
           </div>
         </section>
@@ -1226,14 +1315,14 @@ export default function PedidosPage() {
 
       {/* Modal: crear pedido */}
       {showForm && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#20243a]/40 p-3 backdrop-blur-sm md:p-6">
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#17354A]/50 p-3 backdrop-blur-sm md:p-6">
           <div className="my-auto w-full max-w-5xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#eeeaf6] bg-[#fbfaff] px-5 py-4 md:px-7">
+            <div className="flex items-center justify-between border-b border-[#E1EBF1] bg-[#F8FCFE] px-5 py-4 md:px-7">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#9588c4]">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#3FB9FE]">
                   Gestión comercial
                 </p>
-                <h2 className="mt-1 text-xl font-bold text-[#303b52]">
+                <h2 className="mt-1 text-xl font-bold text-[#17354A]">
                   Crear nuevo pedido
                 </h2>
                 <p className="mt-1 text-xs text-slate-400">
@@ -1242,13 +1331,16 @@ export default function PedidosPage() {
               </div>
               <button
                 onClick={resetForm}
-                className="rounded-xl p-2 text-slate-400 transition hover:bg-[#f0edf8] hover:text-slate-700"
+                className="rounded-xl p-2 text-slate-400 transition hover:bg-[#E8F7FF] hover:text-[#3FB9FE]"
               >
                 <X size={21} />
               </button>
             </div>
 
-            <form onSubmit={createOrder} className="max-h-[78vh] space-y-6 overflow-y-auto p-5 md:p-7">
+            <form
+              onSubmit={createOrder}
+              className="max-h-[78vh] space-y-6 overflow-y-auto p-5 md:p-7"
+            >
               {/* Cliente */}
               <section>
                 <SectionHeading
@@ -1263,8 +1355,8 @@ export default function PedidosPage() {
                     onClick={() => setCustomerMode("existing")}
                     className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
                       customerMode === "existing"
-                        ? "bg-[#8b7ac8] text-white"
-                        : "bg-[#f3f0fa] text-[#776b9f]"
+                        ? "bg-[#3FB9FE] text-white shadow-sm"
+                        : "bg-[#F0F7FB] text-[#527084] hover:bg-[#E8F7FF]"
                     }`}
                   >
                     <Users size={16} />
@@ -1275,8 +1367,8 @@ export default function PedidosPage() {
                     onClick={() => setCustomerMode("new")}
                     className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
                       customerMode === "new"
-                        ? "bg-[#8b7ac8] text-white"
-                        : "bg-[#f3f0fa] text-[#776b9f]"
+                        ? "bg-[#3FB9FE] text-white shadow-sm"
+                        : "bg-[#F0F7FB] text-[#527084] hover:bg-[#E8F7FF]"
                     }`}
                   >
                     <UserPlus size={16} />
@@ -1286,14 +1378,14 @@ export default function PedidosPage() {
 
                 {customerMode === "existing" ? (
                   <div>
-                    <label className="mb-2 block text-sm font-semibold text-[#465168]">
+                    <label className="mb-2 block text-sm font-semibold text-[#17354A]">
                       Seleccionar cliente *
                     </label>
                     <select
                       required
                       value={customerId}
                       onChange={(event) => setCustomerId(event.target.value)}
-                      className="w-full rounded-xl border border-[#e8e4f0] bg-[#fcfbff] px-4 py-3 text-sm outline-none focus:border-[#a99bd9]"
+                      className="input-style"
                     >
                       <option value="">Selecciona un cliente...</option>
                       {patients.map((patient) => (
@@ -1308,7 +1400,7 @@ export default function PedidosPage() {
                       </p>
                     )}
                     {customerId && (
-                      <div className="mt-3 rounded-xl bg-[#f6f3fc] p-3 text-sm text-[#665b8e]">
+                      <div className="mt-3 rounded-xl border border-[#DCEEF8] bg-[#F3FAFE] p-3 text-sm text-[#355A70]">
                         {(() => {
                           const patient = patients.find((p) => p.id === customerId);
                           return patient ? (
@@ -1324,7 +1416,7 @@ export default function PedidosPage() {
                     )}
                   </div>
                 ) : (
-                  <div className="grid gap-4 rounded-xl border border-[#eeeaf6] bg-[#fcfbff] p-4 sm:grid-cols-2">
+                  <div className="grid gap-4 rounded-xl border border-[#E1EBF1] bg-[#F8FCFE] p-4 sm:grid-cols-2">
                     <Field label="Nombre completo *">
                       <input
                         required
@@ -1392,7 +1484,7 @@ export default function PedidosPage() {
                 )}
               </section>
 
-              <div className="h-px bg-[#f0edf6]" />
+              <div className="h-px bg-[#EAF0F4]" />
 
               {/* Datos del pedido */}
               <section>
@@ -1428,7 +1520,7 @@ export default function PedidosPage() {
                   <Field label="Fecha de entrega">
                     <input
                       type="date"
-                      min={today()}
+                      min={currentDate || undefined}
                       value={deliveryDate}
                       onChange={(e) => setDeliveryDate(e.target.value)}
                       className="input-style"
@@ -1437,7 +1529,7 @@ export default function PedidosPage() {
                 </div>
               </section>
 
-              <div className="h-px bg-[#f0edf6]" />
+              <div className="h-px bg-[#EAF0F4]" />
 
               {/* Artículos */}
               <section>
@@ -1450,7 +1542,7 @@ export default function PedidosPage() {
                   <button
                     type="button"
                     onClick={addItem}
-                    className="flex items-center justify-center gap-2 rounded-xl bg-[#f0edfa] px-4 py-2.5 text-xs font-bold text-[#7869ad] transition hover:bg-[#e8e2f7]"
+                    className="flex items-center justify-center gap-2 rounded-xl bg-[#E8F7FF] px-4 py-2.5 text-xs font-bold text-[#3FB9FE] transition hover:bg-[#D9F0FC]"
                   >
                     <Plus size={15} />
                     Agregar artículo
@@ -1461,10 +1553,10 @@ export default function PedidosPage() {
                   {items.map((item, index) => (
                     <div
                       key={index}
-                      className="rounded-xl border border-[#ebe7f3] bg-[#fdfcff] p-4"
+                      className="rounded-xl border border-[#E1EBF1] bg-white p-4"
                     >
                       <div className="mb-4 flex items-center justify-between">
-                        <span className="text-sm font-bold text-[#76699f]">
+                        <span className="text-sm font-bold text-[#3FB9FE]">
                           Artículo {index + 1}
                         </span>
                         <button
@@ -1582,11 +1674,11 @@ export default function PedidosPage() {
                         </Field>
                       </div>
 
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#f0edf6] pt-3">
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#EAF0F4] pt-3">
                         <span className="text-xs text-slate-400">
                           Total del artículo
                         </span>
-                        <strong className="text-sm text-[#7669a8]">
+                        <strong className="text-sm text-[#17354A]">
                           {money(
                             Math.max(
                               0,
@@ -1601,7 +1693,7 @@ export default function PedidosPage() {
                 </div>
               </section>
 
-              <div className="h-px bg-[#f0edf6]" />
+              <div className="h-px bg-[#EAF0F4]" />
 
               {/* Totales */}
               <section>
@@ -1612,10 +1704,10 @@ export default function PedidosPage() {
                 />
 
                 <div className="grid gap-4 md:grid-cols-2">
-                  <div className="space-y-3 rounded-xl bg-[#f8f7fc] p-4">
+                  <div className="space-y-3 rounded-xl border border-[#EAF0F4] bg-[#F8FCFE] p-4">
                     <div className="flex justify-between text-sm">
                       <span className="text-slate-500">Subtotal</span>
-                      <strong className="text-[#354056]">
+                      <strong className="text-[#17354A]">
                         {money(calculations.subtotal)}
                       </strong>
                     </div>
@@ -1645,25 +1737,25 @@ export default function PedidosPage() {
                     </Field>
                   </div>
 
-                  <div className="flex flex-col justify-between rounded-xl bg-[#f0edfa] p-5">
+                  <div className="flex flex-col justify-between rounded-xl border border-[#B9E2F5] bg-[#E8F7FF] p-5">
                     <div>
-                      <p className="text-sm font-medium text-[#776b9f]">
+                      <p className="text-sm font-medium text-[#3FB9FE]">
                         Total del pedido
                       </p>
-                      <p className="mt-2 text-3xl font-bold text-[#574b83]">
+                      <p className="mt-2 text-3xl font-bold text-[#17354A]">
                         {money(calculations.total)}
                       </p>
                     </div>
-                    <div className="mt-5 border-t border-[#ded7ef] pt-4">
+                    <div className="mt-5 border-t border-[#C8E8F7] pt-4">
                       <div className="flex justify-between text-sm">
-                        <span className="text-[#776b9f]">Abonos</span>
-                        <strong className="text-[#574b83]">
+                        <span className="text-[#527084]">Abonos</span>
+                        <strong className="text-[#17354A]">
                           {money(calculations.paid)}
                         </strong>
                       </div>
                       <div className="mt-2 flex justify-between text-sm">
-                        <span className="text-[#776b9f]">Saldo pendiente</span>
-                        <strong className="text-[#574b83]">
+                        <span className="text-[#527084]">Saldo pendiente</span>
+                        <strong className="text-[#17354A]">
                           {money(calculations.balance)}
                         </strong>
                       </div>
@@ -1683,7 +1775,7 @@ export default function PedidosPage() {
                   <button
                     type="button"
                     onClick={() => setShowPaymentForm(!showPaymentForm)}
-                    className="flex shrink-0 items-center gap-1 rounded-lg bg-[#eaf6fd] px-3 py-2 text-xs font-bold text-[#398fc1]"
+                    className="flex shrink-0 items-center gap-1 rounded-lg bg-[#E7F6EE] px-3 py-2 text-xs font-bold text-[#568A27] transition hover:bg-[#D9EFDF]"
                   >
                     <Plus size={14} />
                     Añadir abono
@@ -1691,7 +1783,7 @@ export default function PedidosPage() {
                 </div>
 
                 {showPaymentForm && (
-                  <div className="mb-3 grid gap-3 rounded-xl border border-[#dceef8] bg-[#f5fbff] p-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="mb-3 grid gap-3 rounded-xl border border-[#D6EBD9] bg-[#F5FBF5] p-4 sm:grid-cols-2 lg:grid-cols-3">
                     <Field label="Valor del abono">
                       <input
                         type="number"
@@ -1756,7 +1848,7 @@ export default function PedidosPage() {
                       <button
                         type="button"
                         onClick={addPaymentToDraft}
-                        className="w-full rounded-xl bg-[#398fc1] px-4 py-3 text-sm font-bold text-white"
+                        className="w-full rounded-xl bg-[#69A132] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#568A27]"
                       >
                         Guardar abono
                       </button>
@@ -1769,10 +1861,10 @@ export default function PedidosPage() {
                     {payments.map((payment, index) => (
                       <div
                         key={index}
-                        className="flex items-center justify-between rounded-lg bg-[#f6fbfe] px-4 py-3 text-sm"
+                        className="flex items-center justify-between rounded-lg border border-[#DCEEDF] bg-[#F5FBF5] px-4 py-3 text-sm"
                       >
                         <div>
-                          <p className="font-semibold text-[#3b6077]">
+                          <p className="font-semibold text-[#355A35]">
                             {payment.payment_method}
                           </p>
                           <p className="text-xs text-slate-400">
@@ -1780,7 +1872,7 @@ export default function PedidosPage() {
                           </p>
                         </div>
                         <div className="flex items-center gap-3">
-                          <strong className="text-[#398fc1]">
+                          <strong className="text-[#568A27]">
                             {money(payment.amount)}
                           </strong>
                           <button
@@ -1813,7 +1905,7 @@ export default function PedidosPage() {
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Escribe aquí las indicaciones, condiciones o detalles adicionales..."
-                  className="w-full resize-y rounded-xl border border-[#e8e4f0] bg-[#fcfbff] px-4 py-3 text-sm outline-none focus:border-[#a99bd9]"
+                  className="input-style w-full resize-y"
                 />
               </section>
 
@@ -1823,19 +1915,19 @@ export default function PedidosPage() {
                 </div>
               )}
 
-              <div className="flex flex-col-reverse gap-3 border-t border-[#f0edf6] pt-5 sm:flex-row sm:justify-end">
+              <div className="flex flex-col-reverse gap-3 border-t border-[#EAF0F4] pt-5 sm:flex-row sm:justify-end">
                 <button
                   type="button"
                   onClick={resetForm}
                   disabled={saving}
-                  className="rounded-xl border border-[#e8e4f0] px-5 py-3 text-sm font-semibold text-slate-500 transition hover:bg-slate-50"
+                  className="rounded-xl border border-[#DCE8EF] px-5 py-3 text-sm font-semibold text-slate-500 transition hover:bg-slate-50"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center justify-center gap-2 rounded-xl bg-[#8b7ac8] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-[#8b7ac8]/20 transition hover:bg-[#7867b7] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex items-center justify-center gap-2 rounded-xl bg-[#3FB9FE] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-[#3FB9FE]/20 transition hover:bg-[#1179BA] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {saving ? (
                     <>
@@ -1857,20 +1949,20 @@ export default function PedidosPage() {
 
       {/* Modal: detalle del pedido */}
       {selectedOrder && (
-        <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-[#20243a]/40 p-3 backdrop-blur-sm md:p-6">
+        <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-[#17354A]/50 p-3 backdrop-blur-sm md:p-6">
           <div className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#eeeaf6] bg-[#fbfaff] p-5">
+            <div className="flex items-center justify-between border-b border-[#E1EBF1] bg-[#F8FCFE] p-5">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#9588c4]">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#3FB9FE]">
                   Detalle del pedido
                 </p>
-                <h2 className="mt-1 text-xl font-bold text-[#303b52]">
+                <h2 className="mt-1 text-xl font-bold text-[#17354A]">
                   Pedido #{selectedOrder.order_number}
                 </h2>
               </div>
               <button
                 onClick={() => setSelectedOrder(null)}
-                className="rounded-xl p-2 text-slate-400 hover:bg-[#f0edf8]"
+                className="rounded-xl p-2 text-slate-400 transition hover:bg-[#E8F7FF] hover:text-[#3FB9FE]"
               >
                 <X size={21} />
               </button>
@@ -1878,11 +1970,11 @@ export default function PedidosPage() {
 
             <div className="max-h-[75vh] space-y-5 overflow-y-auto p-5 md:p-6">
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl bg-[#f6f3fc] p-4">
-                  <p className="text-xs font-semibold uppercase text-[#9386bc]">
+                <div className="rounded-xl border border-[#DCEEF8] bg-[#F3FAFE] p-4">
+                  <p className="text-xs font-semibold uppercase text-[#3FB9FE]">
                     Cliente
                   </p>
-                  <p className="mt-2 font-bold text-[#354056]">
+                  <p className="mt-2 font-bold text-[#17354A]">
                     {selectedOrder.patients?.full_name || "No disponible"}
                   </p>
                   <p className="mt-1 text-sm text-slate-500">
@@ -1892,17 +1984,17 @@ export default function PedidosPage() {
                     {selectedOrder.patients?.email || ""}
                   </p>
                 </div>
-                <div className="rounded-xl bg-[#eff8fd] p-4">
-                  <p className="text-xs font-semibold uppercase text-[#68a5c7]">
+                <div className="rounded-xl border border-[#DCE8EF] bg-[#F8FCFE] p-4">
+                  <p className="text-xs font-semibold uppercase text-[#3FB9FE]">
                     Información
                   </p>
-                  <p className="mt-2 text-sm text-[#354056]">
+                  <p className="mt-2 text-sm text-[#17354A]">
                     <strong>Fecha:</strong> {formatDate(selectedOrder.order_date)}
                   </p>
-                  <p className="mt-1 text-sm text-[#354056]">
+                  <p className="mt-1 text-sm text-[#17354A]">
                     <strong>Entrega:</strong> {formatDate(selectedOrder.delivery_date)}
                   </p>
-                  <p className="mt-1 text-sm text-[#354056]">
+                  <p className="mt-1 text-sm text-[#17354A]">
                     <strong>Responsable:</strong> {selectedOrder.responsible || "Sin asignar"}
                   </p>
                 </div>
@@ -1915,19 +2007,19 @@ export default function PedidosPage() {
 
               <div>
                 <div className="mb-3 flex items-center justify-between">
-                  <h3 className="font-bold text-[#354056]">Artículos</h3>
+                  <h3 className="font-bold text-[#17354A]">Artículos</h3>
                   <span className="text-xs text-slate-400">
                     {selectedOrder.order_items?.length || 0} artículos
                   </span>
                 </div>
-                <div className="overflow-hidden rounded-xl border border-[#eeeaf6]">
+                <div className="overflow-hidden rounded-xl border border-[#E1EBF1]">
                   {(selectedOrder.order_items || []).map((item, index) => (
                     <div
                       key={item.id || index}
-                      className="flex items-start justify-between gap-3 border-b border-[#f1eff6] p-3 last:border-0"
+                      className="flex items-start justify-between gap-3 border-b border-[#EAF0F4] p-3 last:border-0"
                     >
                       <div>
-                        <p className="font-semibold text-[#354056]">
+                        <p className="font-semibold text-[#17354A]">
                           {item.product_name}
                         </p>
                         <p className="mt-1 text-xs text-slate-400">
@@ -1939,7 +2031,7 @@ export default function PedidosPage() {
                           </p>
                         )}
                       </div>
-                      <p className="shrink-0 text-sm font-bold text-[#7869ad]">
+                      <p className="shrink-0 text-sm font-bold text-[#3FB9FE]">
                         {money(Number(item.line_total || 0))}
                       </p>
                     </div>
@@ -1947,8 +2039,8 @@ export default function PedidosPage() {
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#f8f7fc] p-4">
-                <h3 className="mb-3 font-bold text-[#354056]">Resumen de valores</h3>
+              <div className="rounded-xl border border-[#DCEEF8] bg-[#F8FCFE] p-4">
+                <h3 className="mb-3 font-bold text-[#17354A]">Resumen de valores</h3>
                 <SummaryLine label="Subtotal" value={money(selectedOrder.subtotal)} />
                 <SummaryLine
                   label="Descuentos"
@@ -1956,7 +2048,7 @@ export default function PedidosPage() {
                 />
                 <SummaryLine label="Impuestos" value={money(selectedOrder.tax_total)} />
                 <SummaryLine label="Envío" value={money(selectedOrder.shipping)} />
-                <div className="mt-3 flex justify-between border-t border-[#e9e5f1] pt-3 text-base font-bold text-[#574b83]">
+                <div className="mt-3 flex justify-between border-t border-[#DCE8EF] pt-3 text-base font-bold text-[#3FB9FE]">
                   <span>Total</span>
                   <span>{money(selectedOrder.total)}</span>
                 </div>
@@ -1964,13 +2056,13 @@ export default function PedidosPage() {
 
               <div>
                 <div className="mb-3 flex items-center justify-between gap-2">
-                  <h3 className="font-bold text-[#354056]">Abonos registrados</h3>
+                  <h3 className="font-bold text-[#17354A]">Abonos registrados</h3>
                   <button
                     onClick={() => {
-                      setNewPayment(emptyPayment());
+                      setNewPayment(emptyPayment(currentDate || today()));
                       setShowPaymentForm(!showPaymentForm);
                     }}
-                    className="flex items-center gap-1 rounded-lg bg-[#eaf6fd] px-3 py-2 text-xs font-bold text-[#398fc1]"
+                    className="flex items-center gap-1 rounded-lg bg-[#E7F6EE] px-3 py-2 text-xs font-bold text-[#568A27] transition hover:bg-[#D9EFDF]"
                   >
                     <Plus size={14} />
                     Registrar abono
@@ -1978,7 +2070,7 @@ export default function PedidosPage() {
                 </div>
 
                 {showPaymentForm && (
-                  <div className="mb-3 grid gap-3 rounded-xl border border-[#dceef8] bg-[#f5fbff] p-4 sm:grid-cols-2">
+                  <div className="mb-3 grid gap-3 rounded-xl border border-[#D6EBD9] bg-[#F5FBF5] p-4 sm:grid-cols-2">
                     <Field label="Valor">
                       <input
                         type="number"
@@ -2039,9 +2131,10 @@ export default function PedidosPage() {
                       />
                     </Field>
                     <button
+                      type="button"
                       onClick={registerPayment}
                       disabled={addingPayment}
-                      className="rounded-xl bg-[#398fc1] px-4 py-3 text-sm font-bold text-white disabled:opacity-60 sm:col-span-2"
+                      className="rounded-xl bg-[#69A132] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#568A27] disabled:opacity-60 sm:col-span-2"
                     >
                       {addingPayment ? "Guardando..." : "Guardar abono"}
                     </button>
@@ -2053,10 +2146,10 @@ export default function PedidosPage() {
                     selectedOrder.order_payments?.map((payment, index) => (
                       <div
                         key={payment.id || index}
-                        className="flex items-center justify-between rounded-lg border border-[#edf1f5] px-3 py-3"
+                        className="flex items-center justify-between rounded-lg border border-[#E1EBF1] px-3 py-3"
                       >
                         <div>
-                          <p className="text-sm font-semibold text-[#354056]">
+                          <p className="text-sm font-semibold text-[#17354A]">
                             {payment.payment_method}
                           </p>
                           <p className="text-xs text-slate-400">
@@ -2064,13 +2157,13 @@ export default function PedidosPage() {
                             {payment.reference ? ` · ${payment.reference}` : ""}
                           </p>
                         </div>
-                        <strong className="text-sm text-[#398fc1]">
+                        <strong className="text-sm text-[#568A27]">
                           {money(payment.amount)}
                         </strong>
                       </div>
                     ))
                   ) : (
-                    <p className="rounded-lg bg-[#faf9fd] p-3 text-sm text-slate-400">
+                    <p className="rounded-lg bg-[#F8FCFE] p-3 text-sm text-slate-400">
                       Todavía no hay abonos registrados.
                     </p>
                   )}
@@ -2081,12 +2174,13 @@ export default function PedidosPage() {
                     (sum, payment) => sum + Number(payment.amount),
                     0
                   );
+
                   return (
-                    <div className="mt-3 flex justify-between rounded-lg bg-[#f0edfa] px-4 py-3 text-sm">
-                      <span className="font-medium text-[#776b9f]">
+                    <div className="mt-3 flex justify-between rounded-lg bg-[#E8F7FF] px-4 py-3 text-sm">
+                      <span className="font-medium text-[#527084]">
                         Saldo pendiente
                       </span>
-                      <strong className="text-[#574b83]">
+                      <strong className="text-[#17354A]">
                         {money(Math.max(0, Number(selectedOrder.total) - paid))}
                       </strong>
                     </div>
@@ -2095,7 +2189,7 @@ export default function PedidosPage() {
               </div>
 
               <div>
-                <label className="mb-2 block text-sm font-bold text-[#354056]">
+                <label className="mb-2 block text-sm font-bold text-[#17354A]">
                   Actualizar estado del pedido
                 </label>
                 <select
@@ -2112,7 +2206,7 @@ export default function PedidosPage() {
               </div>
 
               {selectedOrder.notes && (
-                <div className="rounded-xl bg-[#faf9fd] p-4">
+                <div className="rounded-xl bg-[#F8FCFE] p-4">
                   <p className="text-xs font-bold uppercase text-slate-400">
                     Observaciones
                   </p>
@@ -2123,16 +2217,16 @@ export default function PedidosPage() {
               )}
             </div>
 
-            <div className="flex flex-col-reverse justify-end gap-2 border-t border-[#eeeaf6] bg-[#fbfaff] p-4 sm:flex-row">
+            <div className="flex flex-col-reverse justify-end gap-2 border-t border-[#E1EBF1] bg-[#F8FCFE] p-4 sm:flex-row">
               <button
                 onClick={() => setSelectedOrder(null)}
-                className="rounded-xl border border-[#e8e4f0] px-5 py-3 text-sm font-semibold text-slate-500"
+                className="rounded-xl border border-[#DCE8EF] px-5 py-3 text-sm font-semibold text-slate-500 transition hover:bg-white"
               >
                 Cerrar
               </button>
               <button
                 onClick={() => downloadPDF(selectedOrder)}
-                className="flex items-center justify-center gap-2 rounded-xl bg-[#8b7ac8] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#7867b7]"
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#3FB9FE] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#1179BA]"
               >
                 <Download size={16} />
                 Descargar PDF
@@ -2141,24 +2235,41 @@ export default function PedidosPage() {
           </div>
         </div>
       )}
+
       <style jsx global>{`
         .input-style {
           width: 100%;
-          border: 1px solid #e8e4f0;
+          border: 1px solid #dce8ef;
           border-radius: 0.75rem;
-          background: #fcfbff;
+          background: #ffffff;
           padding: 0.7rem 0.85rem;
           font-size: 0.875rem;
-          color: #354056;
+          color: #17354a;
           outline: none;
-          transition: border-color 0.2s, box-shadow 0.2s;
+          transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
         }
+
+        .input-style:hover {
+          border-color: #b8d9eb;
+        }
+
         .input-style:focus {
-          border-color: #a99bd9;
-          box-shadow: 0 0 0 3px rgba(169, 155, 217, 0.12);
+          border-color: #3FB9FE;
+          box-shadow: 0 0 0 3px rgba(22, 143, 218, 0.12);
         }
+
         .input-style::placeholder {
-          color: #b2adbf;
+          color: #9aabb7;
+        }
+
+        .input-style:disabled {
+          background: #f4f8fa;
+          cursor: not-allowed;
+        }
+
+        .input-style option {
+          color: #17354a;
+          background: #ffffff;
         }
       `}</style>
     </div>
@@ -2176,21 +2287,21 @@ function StatCard({
   value: string | number;
   subtitle: string;
   icon: React.ReactNode;
-  color: "lavender" | "blue" | "green" | "peach";
+  color: "blue" | "sky" | "green" | "amber";
 }) {
   const colors = {
-    lavender: "bg-[#f0edfa] text-[#8878bd]",
-    blue: "bg-[#eaf6fd] text-[#4c9dc8]",
-    green: "bg-[#eef7ed] text-[#70a46b]",
-    peach: "bg-[#fff3eb] text-[#d99465]",
+    blue: "bg-[#E8F7FF] text-[#3FB9FE]",
+    sky: "bg-[#E8F7FF] text-[#1179BA]",
+    green: "bg-[#E7F6EE] text-[#69A132]",
+    amber: "bg-[#FFF5E8] text-[#C58A37]",
   };
 
   return (
-    <div className="rounded-2xl border border-[#ebe8f3] bg-white p-5 shadow-sm">
+    <div className="rounded-2xl border border-[#E1EBF1] bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-slate-500">{title}</p>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-[#303b52]">
+          <p className="mt-2 text-2xl font-bold tracking-tight text-[#17354A]">
             {value}
           </p>
           <p className="mt-1 text-xs text-slate-400">{subtitle}</p>
@@ -2212,11 +2323,11 @@ function SectionHeading({
 }) {
   return (
     <div className="mb-4 flex items-start gap-3">
-      <div className="rounded-xl bg-[#f0edfa] p-2.5 text-[#8878bd]">
+      <div className="rounded-xl bg-[#E8F7FF] p-2.5 text-[#3FB9FE]">
         {icon}
       </div>
       <div>
-        <h3 className="font-bold text-[#354056]">{title}</h3>
+        <h3 className="font-bold text-[#17354A]">{title}</h3>
         <p className="mt-1 text-xs text-slate-400">{description}</p>
       </div>
     </div>
@@ -2232,7 +2343,7 @@ function Field({
 }) {
   return (
     <label className="block min-w-0">
-      <span className="mb-2 block text-xs font-semibold text-[#68738a]">
+      <span className="mb-2 block text-xs font-semibold text-[#526B7B]">
         {label}
       </span>
       {children}
@@ -2242,11 +2353,11 @@ function Field({
 
 function StatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
-    Pendiente: "bg-amber-50 text-amber-700",
-    "En proceso": "bg-blue-50 text-blue-700",
-    Listo: "bg-violet-50 text-violet-700",
-    Entregado: "bg-emerald-50 text-emerald-700",
-    Cancelado: "bg-rose-50 text-rose-700",
+    Pendiente: "bg-amber-50 text-amber-700 ring-1 ring-amber-100",
+    "En proceso": "bg-[#E8F7FF] text-[#1179BA] ring-1 ring-[#CDEBFA]",
+    Listo: "bg-[#E7F6EE] text-[#568A27] ring-1 ring-[#D3EBD6]",
+    Entregado: "bg-[#E7F6EE] text-[#568A27] ring-1 ring-[#D3EBD6]",
+    Cancelado: "bg-rose-50 text-rose-700 ring-1 ring-rose-100",
   };
 
   return (
@@ -2262,9 +2373,9 @@ function StatusBadge({ status }: { status: string }) {
 
 function PaymentBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
-    Pendiente: "bg-amber-50 text-amber-700",
-    Abonado: "bg-blue-50 text-blue-700",
-    Pagado: "bg-emerald-50 text-emerald-700",
+    Pendiente: "bg-amber-50 text-amber-700 ring-1 ring-amber-100",
+    Abonado: "bg-[#E8F7FF] text-[#1179BA] ring-1 ring-[#CDEBFA]",
+    Pagado: "bg-[#E7F6EE] text-[#568A27] ring-1 ring-[#D3EBD6]",
   };
 
   return (
@@ -2288,7 +2399,7 @@ function SummaryLine({
   return (
     <div className="flex justify-between py-1.5 text-sm">
       <span className="text-slate-500">{label}</span>
-      <span className="font-medium text-[#354056]">{value}</span>
+      <span className="font-medium text-[#17354A]">{value}</span>
     </div>
   );
 }

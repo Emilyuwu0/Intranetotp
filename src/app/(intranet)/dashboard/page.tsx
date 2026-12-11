@@ -25,13 +25,34 @@ import {
 
 import { createClient } from "../../../lib/subpbase/client";
 
+// ============================================
+// TIPOS
+// ============================================
+
 type Order = {
+  id: string;
+  order_number: number;
+  status: string;
+  payment_status: string;
+  total: number | string;
+  order_date: string;
+  delivery_date: string | null;
+};
+
+type ManufacturingOrder = {
   id: string;
   order_number: number;
   status: string;
   total: number | string;
   created_at: string;
   delivery_date: string | null;
+};
+
+type Payment = {
+  id: string;
+  order_id: string;
+  amount: number | string;
+  payment_date: string;
 };
 
 type Formula = {
@@ -47,9 +68,15 @@ type Patient = {
 
 type DashboardData = {
   orders: Order[];
+  manufacturingOrders: ManufacturingOrder[];
+  payments: Payment[];
   formulas: Formula[];
   patients: Patient[];
 };
+
+// ============================================
+// CONFIGURACIÓN
+// ============================================
 
 const statuses = [
   {
@@ -112,6 +139,10 @@ const shortcuts = [
   },
 ];
 
+// ============================================
+// FUNCIONES AUXILIARES
+// ============================================
+
 function formatCurrency(value: number) {
   return new Intl.NumberFormat("es-CO", {
     style: "currency",
@@ -129,11 +160,17 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+// ============================================
+// DASHBOARD
+// ============================================
+
 export default function DashboardPage() {
   const supabase = useMemo(() => createClient(), []);
 
   const [data, setData] = useState<DashboardData>({
     orders: [],
+    manufacturingOrders: [],
+    payments: [],
     formulas: [],
     patients: [],
   });
@@ -142,7 +179,7 @@ export default function DashboardPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  // La fecha se calcula después del montaje para evitar errores de prerenderizado.
+  // Evita diferencias entre prerenderizado y navegador.
   const [todayRange, setTodayRange] = useState<{
     start: Date;
     end: Date;
@@ -165,44 +202,73 @@ export default function DashboardPage() {
     });
   }, []);
 
+  // ==========================================
+  // CARGAR INFORMACIÓN
+  // ==========================================
+
   const loadDashboard = useCallback(async () => {
     setError("");
 
     try {
-      const [ordersResult, formulasResult, patientsResult] =
-        await Promise.all([
-          supabase
-            .from("manufacturing_orders")
-            .select(
-              "id, order_number, status, total, created_at, delivery_date"
-            )
-            .order("created_at", { ascending: false }),
+      const [
+        ordersResult,
+        manufacturingResult,
+        paymentsResult,
+        formulasResult,
+        patientsResult,
+      ] = await Promise.all([
+        // PEDIDOS COMERCIALES
+        supabase
+          .from("orders")
+          .select(
+            "id, order_number, status, payment_status, total, order_date, delivery_date"
+          )
+          .order("order_date", { ascending: false }),
 
-          supabase
-            .from("medical_formulas")
-            .select("id, status, created_at")
-            .order("created_at", { ascending: false }),
+        // ÓRDENES DE FABRICACIÓN
+        supabase
+          .from("manufacturing_orders")
+          .select(
+            "id, order_number, status, total, created_at, delivery_date"
+          )
+          .order("created_at", { ascending: false }),
 
-          supabase
-            .from("patients")
-            .select("id, created_at"),
-        ]);
+        // PAGOS RECIBIDOS
+        supabase
+          .from("order_payments")
+          .select("id, order_id, amount, payment_date")
+          .order("payment_date", { ascending: false }),
+
+        // FÓRMULAS MÉDICAS
+        supabase
+          .from("medical_formulas")
+          .select("id, status, created_at")
+          .order("created_at", { ascending: false }),
+
+        // CLIENTES
+        supabase
+          .from("patients")
+          .select("id, created_at"),
+      ]);
 
       const firstError =
         ordersResult.error ||
+        manufacturingResult.error ||
+        paymentsResult.error ||
         formulasResult.error ||
         patientsResult.error;
 
       if (firstError) {
         console.error("Error cargando dashboard:", firstError);
         setError(firstError.message);
-        setLoading(false);
-        setRefreshing(false);
         return;
       }
 
       setData({
         orders: (ordersResult.data || []) as Order[],
+        manufacturingOrders: (manufacturingResult.data ||
+          []) as ManufacturingOrder[],
+        payments: (paymentsResult.data || []) as Payment[],
         formulas: (formulasResult.data || []) as Formula[],
         patients: (patientsResult.data || []) as Patient[],
       });
@@ -219,9 +285,14 @@ export default function DashboardPage() {
     loadDashboard();
   }, [loadDashboard]);
 
+  // ==========================================
+  // CÁLCULOS
+  // ==========================================
+
+  // Pedidos comerciales creados hoy.
   const todayOrders = todayRange
     ? data.orders.filter((order) => {
-        const date = new Date(order.created_at);
+        const date = new Date(order.order_date);
 
         return (
           date >= todayRange.start &&
@@ -230,43 +301,65 @@ export default function DashboardPage() {
       })
     : [];
 
-  const dailyRevenue = todayOrders.reduce(
-    (total, order) => total + Number(order.total || 0),
+  // Pagos realmente recibidos hoy.
+  const todayPayments = todayRange
+    ? data.payments.filter((payment) => {
+        const date = new Date(payment.payment_date);
+
+        return (
+          date >= todayRange.start &&
+          date < todayRange.end
+        );
+      })
+    : [];
+
+  const dailyRevenue = todayPayments.reduce(
+    (total, payment) =>
+      total + Number(payment.amount || 0),
     0
   );
 
+  // Estados de fabricación.
   const countStatus = (status: string) =>
-    data.orders.filter((order) => order.status === status).length;
+    data.manufacturingOrders.filter(
+      (order) => order.status === status
+    ).length;
 
   const formulaCount = data.formulas.filter(
-    (formula) => formula.status === "Pendiente de revisión"
+    (formula) =>
+      formula.status === "Pendiente de revisión"
   ).length;
 
   const pendingManufacturing = countStatus(
     "Pendiente de fabricación"
   );
 
-  const manufacturingCount = countStatus("En fabricación");
+  const manufacturingCount = countStatus(
+    "En fabricación"
+  );
 
-  const readyCount = countStatus("Listo para recoger");
+  const readyCount = countStatus(
+    "Listo para recoger"
+  );
 
   const sentCount = countStatus("Enviado");
 
-  const totalOrders = data.orders.length;
+  const totalOrders = data.manufacturingOrders.length;
 
+  // Indicadores.
   const metricData = [
     {
       title: "Ingresos del día",
       value: formatCurrency(dailyRevenue),
-      description: `${todayOrders.length} órdenes creadas hoy`,
+      description: `${todayPayments.length} pagos recibidos hoy`,
       icon: Wallet,
       color: "text-[#168FDA]",
       background: "bg-[#E8F7FF]",
     },
     {
-      title: "Órdenes nuevas",
+      title: "Pedidos nuevos",
       value: todayOrders.length.toString(),
-      description: "Registradas hoy",
+      description: "Ventas registradas hoy",
       icon: ShoppingBag,
       color: "text-[#69B51E]",
       background: "bg-[#F1FBE7]",
@@ -297,16 +390,31 @@ export default function DashboardPage() {
     Enviado: sentCount,
   };
 
-  const totalTracked = data.formulas.length + totalOrders;
+  const totalTracked =
+    data.formulas.length +
+    data.manufacturingOrders.length;
+
+  // ==========================================
+  // ACTIVIDAD RECIENTE
+  // ==========================================
 
   const recentActivity = [
     ...data.orders.map((order) => ({
       id: order.id,
-      title: `Orden #${order.order_number}`,
-      description: order.status,
-      date: order.created_at,
+      title: `Pedido #${order.order_number}`,
+      description: `${order.status} · ${order.payment_status}`,
+      date: order.order_date,
       type: "order",
     })),
+
+    ...data.manufacturingOrders.map((order) => ({
+      id: order.id,
+      title: `Orden de fabricación #${order.order_number}`,
+      description: order.status,
+      date: order.created_at,
+      type: "manufacturing",
+    })),
+
     ...data.formulas.map((formula) => ({
       id: formula.id,
       title: "Nueva fórmula médica",
@@ -322,10 +430,18 @@ export default function DashboardPage() {
     )
     .slice(0, 5);
 
+  // ==========================================
+  // ACTUALIZAR INFORMACIÓN
+  // ==========================================
+
   const handleRefresh = async () => {
     setRefreshing(true);
     await loadDashboard();
   };
+
+  // ==========================================
+  // INTERFAZ
+  // ==========================================
 
   return (
     <div className="space-y-7">
@@ -380,10 +496,12 @@ export default function DashboardPage() {
       {error && (
         <div className="flex items-start gap-3 rounded-2xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
           <CircleAlert size={19} className="mt-0.5 shrink-0" />
+
           <div>
             <p className="font-semibold">
               No fue posible cargar toda la información.
             </p>
+
             <p className="mt-1 text-xs">{error}</p>
           </div>
         </div>
@@ -506,7 +624,10 @@ export default function DashboardPage() {
 
               const percentage =
                 totalTracked > 0
-                  ? Math.min((count / totalTracked) * 100, 100)
+                  ? Math.min(
+                      (count / totalTracked) * 100,
+                      100
+                    )
                   : 0;
 
               return (
@@ -531,7 +652,9 @@ export default function DashboardPage() {
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${status.color}`}
                       style={{
-                        width: loading ? "0%" : `${percentage}%`,
+                        width: loading
+                          ? "0%"
+                          : `${percentage}%`,
                       }}
                     />
                   </div>
@@ -550,7 +673,7 @@ export default function DashboardPage() {
                 <p className="text-xs font-bold text-[#263746]">
                   {loading
                     ? "Consultando órdenes..."
-                    : `${totalOrders} órdenes registradas`}
+                    : `${totalOrders} órdenes de fabricación`}
                 </p>
 
                 <p className="mt-1 text-[10px] text-[#82909C]">
@@ -627,7 +750,10 @@ export default function DashboardPage() {
             <span className="text-xs font-medium">
               {loading
                 ? "Consultando pendientes..."
-                : formulaCount + pendingManufacturing + readyCount === 0
+                : formulaCount +
+                    pendingManufacturing +
+                    readyCount ===
+                  0
                   ? "¡Todo está al día!"
                   : "Hay tareas pendientes por gestionar."}
             </span>
@@ -713,6 +839,8 @@ export default function DashboardPage() {
                 >
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#168FDA]">
                     {item.type === "order" ? (
+                      <ShoppingBag size={18} />
+                    ) : item.type === "manufacturing" ? (
                       <Factory size={18} />
                     ) : (
                       <ClipboardList size={18} />
@@ -746,8 +874,8 @@ export default function DashboardPage() {
               </p>
 
               <p className="mt-2 max-w-xs text-xs leading-5 text-[#82909C]">
-                Cuando tu equipo registre órdenes o fórmulas,
-                podrás consultar sus novedades aquí.
+                Cuando tu equipo registre pedidos, órdenes o
+                fórmulas, podrás consultar sus novedades aquí.
               </p>
             </div>
           )}

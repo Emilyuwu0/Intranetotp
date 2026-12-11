@@ -10,8 +10,8 @@ import {
   type ReactNode,
 } from "react";
 
-
 import { createClient } from "../../../lib/subpbase/client";
+
 import {
   Search,
   RefreshCw,
@@ -28,7 +28,15 @@ import {
   CalendarDays,
   ChevronDown,
   AlertCircle,
+  FilterX,
+  FileImage,
+  Loader2,
+  ExternalLink,
 } from "lucide-react";
+
+// ==========================================
+// TIPOS
+// ==========================================
 
 type OrderStatus =
   | "Pendiente de fabricación"
@@ -54,6 +62,7 @@ type Formula = {
   id: string;
   patient_id: string;
   file_name: string;
+  file_path: string | null;
   status: string;
 };
 
@@ -80,6 +89,12 @@ type OrderWithDetails = Order & {
   items: OrderItem[];
 };
 
+type PreviewType = "pdf" | "image" | null;
+
+// ==========================================
+// CONFIGURACIÓN
+// ==========================================
+
 const statuses: OrderStatus[] = [
   "Pendiente de fabricación",
   "En fabricación",
@@ -88,14 +103,10 @@ const statuses: OrderStatus[] = [
 ];
 
 const statusStyles: Record<OrderStatus, string> = {
-  "Pendiente de fabricación":
-    "bg-[#FFF3E2] text-[#C28A3E]",
-  "En fabricación":
-    "bg-[#E8F7FF] text-[#168FDA]",
-  "Listo para recoger":
-    "bg-[#F1FBE7] text-[#568F1D]",
-  "Enviado":
-    "bg-[#EAF2FF] text-[#5789CE]",
+  "Pendiente de fabricación": "bg-[#FFF3E2] text-[#C28A3E]",
+  "En fabricación": "bg-[#E8F7FF] text-[#168FDA]",
+  "Listo para recoger": "bg-[#F1FBE7] text-[#568F1D]",
+  Enviado: "bg-[#EAF2FF] text-[#5789CE]",
 };
 
 const formatCurrency = (value: number) =>
@@ -121,6 +132,17 @@ const formatDate = (value: string | null) => {
 const formatOrderNumber = (value: number) =>
   String(value).padStart(6, "0");
 
+const normalizeText = (value: string | null | undefined) =>
+  (value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+// ==========================================
+// PÁGINA PRINCIPAL
+// ==========================================
+
 export default function OrdenesPage() {
   const supabase = useMemo(() => createClient(), []);
 
@@ -129,13 +151,24 @@ export default function OrdenesPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
+  // Filtros
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("Todos");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
 
+  // Orden seleccionada
   const [selectedOrder, setSelectedOrder] =
     useState<OrderWithDetails | null>(null);
 
   const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  // Visor de fórmula médica
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [previewName, setPreviewName] = useState("");
+  const [previewType, setPreviewType] = useState<PreviewType>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
 
   // ==========================================
   // CARGAR ÓRDENES
@@ -182,7 +215,7 @@ export default function OrdenesPage() {
 
     const { data: formulaData, error: formulaError } = await supabase
       .from("medical_formulas")
-      .select("id, patient_id, file_name, status")
+      .select("id, patient_id, file_name, file_path, status")
       .in("id", formulaIds);
 
     if (formulaError) {
@@ -274,80 +307,195 @@ export default function OrdenesPage() {
   };
 
   // ==========================================
-  // ACTUALIZAR ESTADO
+  // VISUALIZAR FÓRMULA MÉDICA
   // ==========================================
 
- 
-const handleStatusChange = async (
-  orderId: string,
-  newStatus: OrderStatus
-) => {
-  try {
-    setUpdatingStatus(true);
-    setErrorMessage("");
+  const closePreview = () => {
+    setPreviewUrl("");
+    setPreviewName("");
+    setPreviewType(null);
+    setPreviewError("");
+    setPreviewLoading(false);
+  };
 
-    const { data, error } = await supabase
-      .from("manufacturing_orders")
-      .update({ status: newStatus })
-      .eq("id", orderId)
-      .select();
+  const handleViewFormula = async (formula: Formula) => {
+    setPreviewName(formula.file_name || "Fórmula médica");
+    setPreviewUrl("");
+    setPreviewType(null);
+    setPreviewError("");
 
-    if (error) {
-      console.error("Error actualizando estado:", error);
-      setErrorMessage(`No se pudo actualizar la orden: ${error.message}`);
-      return;
-    }
-
-    if (!data || data.length === 0) {
-      setErrorMessage(
-        "No se encontró la orden o no tienes permisos para actualizarla."
+    if (!formula.file_path) {
+      setPreviewError(
+        "Esta fórmula no tiene una ruta de archivo registrada."
       );
       return;
     }
 
-    setOrders((current) =>
-      current.map((order) =>
-        order.id === orderId
-          ? { ...order, status: newStatus }
-          : order
+    try {
+      setPreviewLoading(true);
+
+      const extension = (
+        formula.file_name || formula.file_path
       )
-    );
+        .split(".")
+        .pop()
+        ?.split("?")[0]
+        .toLowerCase();
 
-    setSelectedOrder((current) =>
-      current?.id === orderId
-        ? { ...current, status: newStatus }
-        : current
-    );
-  } catch (error) {
-    console.error("Error inesperado:", error);
-    setErrorMessage("Ocurrió un error inesperado al actualizar la orden.");
-  } finally {
-    setUpdatingStatus(false);
-  }
-};
+      let type: PreviewType = null;
 
+      if (extension === "pdf") {
+        type = "pdf";
+      } else if (
+        ["jpg", "jpeg", "png", "webp"].includes(extension || "")
+      ) {
+        type = "image";
+      }
+
+      if (!type) {
+        throw new Error(
+          "Este formato no es compatible. Puedes visualizar archivos PDF, JPG, PNG o WEBP."
+        );
+      }
+
+      const { data, error } = await supabase.storage
+        .from("formulas-medicas")
+        .createSignedUrl(formula.file_path, 600);
+
+      if (error) throw error;
+
+      if (!data?.signedUrl) {
+        throw new Error("No fue posible generar el enlace del archivo.");
+      }
+
+      setPreviewType(type);
+      setPreviewUrl(data.signedUrl);
+    } catch (error) {
+      console.error("Error visualizando fórmula:", error);
+
+      setPreviewError(
+        error instanceof Error
+          ? error.message
+          : "No fue posible abrir la fórmula médica."
+      );
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  // ==========================================
+  // LIMPIAR FILTROS
+  // ==========================================
+
+  const clearFilters = () => {
+    setSearch("");
+    setStatusFilter("Todos");
+    setStartDate("");
+    setEndDate("");
+  };
+
+  const hasActiveFilters =
+    search.trim() !== "" ||
+    statusFilter !== "Todos" ||
+    startDate !== "" ||
+    endDate !== "";
+
+  // ==========================================
+  // ACTUALIZAR ESTADO
+  // ==========================================
+
+  const handleStatusChange = async (
+    orderId: string,
+    newStatus: OrderStatus
+  ) => {
+    try {
+      setUpdatingStatus(true);
+      setErrorMessage("");
+
+      const { data, error } = await supabase
+        .from("manufacturing_orders")
+        .update({ status: newStatus })
+        .eq("id", orderId)
+        .select();
+
+      if (error) {
+        console.error("Error actualizando estado:", error);
+        setErrorMessage(`No se pudo actualizar la orden: ${error.message}`);
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        setErrorMessage(
+          "No se encontró la orden o no tienes permisos para actualizarla."
+        );
+        return;
+      }
+
+      setOrders((current) =>
+        current.map((order) =>
+          order.id === orderId
+            ? { ...order, status: newStatus }
+            : order
+        )
+      );
+
+      setSelectedOrder((current) =>
+        current?.id === orderId
+          ? { ...current, status: newStatus }
+          : current
+      );
+    } catch (error) {
+      console.error("Error inesperado:", error);
+      setErrorMessage("Ocurrió un error inesperado al actualizar la orden.");
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
 
   // ==========================================
   // BÚSQUEDA Y FILTROS
   // ==========================================
 
-  const filteredOrders = orders.filter((order) => {
-    const searchValue = search.toLowerCase().trim();
+  const filteredOrders = useMemo(() => {
+    return orders.filter((order) => {
+      const searchValue = normalizeText(search);
 
-    const matchesSearch =
-      !searchValue ||
-      formatOrderNumber(order.order_number).includes(searchValue) ||
-      String(order.order_number).includes(searchValue) ||
-      (order.patient?.full_name || "")
-        .toLowerCase()
-        .includes(searchValue) ||
-      (order.patient?.phone || "").includes(searchValue);
+      const orderNumber = formatOrderNumber(order.order_number);
+      const rawOrderNumber = String(order.order_number);
 
-    const matchesStatus =
-      statusFilter === "Todos" || order.status === statusFilter;
+      const matchesSearch =
+        !searchValue ||
+        normalizeText(orderNumber).includes(searchValue) ||
+        normalizeText(rawOrderNumber).includes(searchValue) ||
+        normalizeText(order.patient?.full_name).includes(searchValue) ||
+        normalizeText(order.patient?.phone).includes(searchValue) ||
+        normalizeText(order.patient?.city).includes(searchValue);
 
-    return matchesSearch && matchesStatus;
-  });
+      const matchesStatus =
+        statusFilter === "Todos" || order.status === statusFilter;
+
+      const orderDate = (
+        order.elaboration_date || order.created_at
+      ).slice(0, 10);
+
+      const matchesStartDate =
+        !startDate || orderDate >= startDate;
+
+      const matchesEndDate =
+        !endDate || orderDate <= endDate;
+
+      return (
+        matchesSearch &&
+        matchesStatus &&
+        matchesStartDate &&
+        matchesEndDate
+      );
+    });
+  }, [orders, search, statusFilter, startDate, endDate]);
+
+  // ==========================================
+  // MÉTRICAS
+  // ==========================================
 
   const counts = {
     total: orders.length,
@@ -362,6 +510,10 @@ const handleStatusChange = async (
     ).length,
     sent: orders.filter((order) => order.status === "Enviado").length,
   };
+
+  // ==========================================
+  // RENDER
+  // ==========================================
 
   return (
     <div className="space-y-7">
@@ -442,6 +594,7 @@ const handleStatusChange = async (
       {/* LISTADO */}
       <section className="overflow-hidden rounded-[24px] border border-[#E7EEF3] bg-white">
 
+        {/* CABECERA */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E7EEF3] p-5">
           <div>
             <h2 className="font-bold text-[#263746]">
@@ -449,13 +602,17 @@ const handleStatusChange = async (
             </h2>
 
             <p className="mt-1 text-xs text-[#82909C]">
-              {filteredOrders.length} órdenes encontradas
+              Mostrando {filteredOrders.length} de {orders.length} órdenes
             </p>
           </div>
+        </div>
 
-          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+        {/* FILTROS */}
+        <div className="space-y-4 border-b border-[#E7EEF3] bg-[#FCFDFE] p-5">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-4">
 
-            <div className="relative sm:w-64">
+            {/* BÚSQUEDA */}
+            <div className="relative lg:col-span-2">
               <Search
                 size={17}
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9AA8B2]"
@@ -465,16 +622,17 @@ const handleStatusChange = async (
                 type="text"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Buscar orden o paciente..."
-                className="w-full rounded-xl border border-[#E7EEF3] bg-[#F7FAFC] py-2.5 pl-10 pr-3 text-xs text-[#263746] outline-none transition placeholder:text-[#9AA8B2] focus:border-[#3FB9FE] focus:ring-2 focus:ring-[#3FB9FE]/10"
+                placeholder="Buscar orden, paciente, teléfono o ciudad..."
+                className="w-full rounded-xl border border-[#E7EEF3] bg-white py-3 pl-10 pr-3 text-xs text-[#263746] outline-none transition placeholder:text-[#9AA8B2] focus:border-[#3FB9FE] focus:ring-2 focus:ring-[#3FB9FE]/10"
               />
             </div>
 
+            {/* ESTADO */}
             <div className="relative">
               <select
                 value={statusFilter}
                 onChange={(event) => setStatusFilter(event.target.value)}
-                className="w-full appearance-none rounded-xl border border-[#E7EEF3] bg-[#F7FAFC] py-2.5 pl-3 pr-9 text-xs text-[#526675] outline-none focus:border-[#3FB9FE] sm:w-52"
+                className="w-full appearance-none rounded-xl border border-[#E7EEF3] bg-white py-3 pl-3 pr-9 text-xs text-[#526675] outline-none focus:border-[#3FB9FE]"
               >
                 <option value="Todos">Todos los estados</option>
 
@@ -490,6 +648,65 @@ const handleStatusChange = async (
                 className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#82909C]"
               />
             </div>
+
+            {/* LIMPIAR */}
+            <button
+              type="button"
+              onClick={clearFilters}
+              disabled={!hasActiveFilters}
+              className="flex items-center justify-center gap-2 rounded-xl border border-[#E7EEF3] bg-white px-4 py-3 text-xs font-semibold text-[#82909C] transition hover:border-[#D5EAF5] hover:bg-[#E8F7FF] hover:text-[#168FDA] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <FilterX size={15} />
+              Limpiar filtros
+            </button>
+          </div>
+
+          {/* FILTRO DE FECHAS */}
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex items-center gap-2 pb-2 text-xs font-semibold text-[#526675]">
+              <CalendarDays size={16} className="text-[#168FDA]" />
+              Fecha de elaboración
+            </div>
+
+            <div className="flex flex-1 flex-col gap-1 sm:max-w-[190px]">
+              <label
+                htmlFor="start-date"
+                className="text-[10px] font-medium text-[#82909C]"
+              >
+                Desde
+              </label>
+
+              <input
+                id="start-date"
+                type="date"
+                value={startDate}
+                max={endDate || undefined}
+                onChange={(event) => setStartDate(event.target.value)}
+                className="w-full rounded-xl border border-[#E7EEF3] bg-white px-3 py-2.5 text-xs text-[#526675] outline-none focus:border-[#3FB9FE]"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col gap-1 sm:max-w-[190px]">
+              <label
+                htmlFor="end-date"
+                className="text-[10px] font-medium text-[#82909C]"
+              >
+                Hasta
+              </label>
+
+              <input
+                id="end-date"
+                type="date"
+                value={endDate}
+                min={startDate || undefined}
+                onChange={(event) => setEndDate(event.target.value)}
+                className="w-full rounded-xl border border-[#E7EEF3] bg-white px-3 py-2.5 text-xs text-[#526675] outline-none focus:border-[#3FB9FE]"
+              />
+            </div>
+
+            <p className="pb-2 text-[10px] text-[#9AA8B2]">
+              Si no hay fecha de elaboración, se utiliza la fecha de creación.
+            </p>
           </div>
         </div>
 
@@ -500,6 +717,7 @@ const handleStatusChange = async (
               size={25}
               className="animate-spin text-[#3FB9FE]"
             />
+
             <p className="mt-4 text-sm text-[#82909C]">
               Cargando órdenes...
             </p>
@@ -519,12 +737,22 @@ const handleStatusChange = async (
             <p className="mt-2 max-w-sm text-xs leading-5 text-[#82909C]">
               {orders.length === 0
                 ? "Cuando generes una orden desde el módulo de fabricación, aparecerá aquí."
-                : "Prueba cambiando el texto de búsqueda o el filtro de estado."}
+                : "Prueba cambiando la búsqueda o los filtros seleccionados."}
             </p>
+
+            {orders.length > 0 && hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="mt-4 rounded-xl bg-[#E8F7FF] px-4 py-2.5 text-xs font-semibold text-[#168FDA] transition hover:bg-[#DDF2FC]"
+              >
+                Limpiar filtros
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[850px] text-left">
+            <table className="w-full min-w-[900px] text-left">
               <thead>
                 <tr className="border-b border-[#E7EEF3] bg-[#F7FAFC]">
                   <th className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#82909C]">
@@ -581,7 +809,9 @@ const handleStatusChange = async (
 
                     <td className="px-5 py-4">
                       <span className="text-xs text-[#526675]">
-                        {formatDate(order.created_at)}
+                        {formatDate(
+                          order.elaboration_date || order.created_at
+                        )}
                       </span>
                     </td>
 
@@ -599,7 +829,10 @@ const handleStatusChange = async (
 
                     <td className="px-5 py-4">
                       <span
-                        className={`inline-flex rounded-full px-3 py-1.5 text-[10px] font-semibold ${statusStyles[order.status] || "bg-gray-100 text-gray-600"}`}
+                        className={`inline-flex rounded-full px-3 py-1.5 text-[10px] font-semibold ${
+                          statusStyles[order.status] ||
+                          "bg-gray-100 text-gray-600"
+                        }`}
                       >
                         {order.status}
                       </span>
@@ -623,7 +856,10 @@ const handleStatusChange = async (
         )}
       </section>
 
+      {/* ====================================== */}
       {/* MODAL DE DETALLE */}
+      {/* ====================================== */}
+
       {selectedOrder && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#17354A]/40 p-4 backdrop-blur-sm"
@@ -663,6 +899,7 @@ const handleStatusChange = async (
               <section className="rounded-2xl border border-[#DDF2FC] bg-[#E8F7FF] p-4">
                 <div className="mb-4 flex items-center gap-2">
                   <UserRound size={17} className="text-[#168FDA]" />
+
                   <h3 className="text-xs font-bold text-[#354B5B]">
                     Información del paciente
                   </h3>
@@ -696,8 +933,10 @@ const handleStatusChange = async (
 
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                   <InfoItem
-                    label="Fecha de creación"
-                    value={formatDate(selectedOrder.created_at)}
+                    label="Fecha de elaboración"
+                    value={formatDate(
+                      selectedOrder.elaboration_date || selectedOrder.created_at
+                    )}
                     icon={<CalendarDays size={12} />}
                   />
 
@@ -712,6 +951,60 @@ const handleStatusChange = async (
                     value={selectedOrder.responsible || "Sin asignar"}
                   />
                 </div>
+              </section>
+
+              {/* PROGRESO DE FABRICACIÓN */}
+              <ManufacturingProgress status={selectedOrder.status} />
+
+              {/* FÓRMULA MÉDICA */}
+              <section className="rounded-2xl border border-[#E7EEF3] p-4">
+                <div className="mb-3 flex items-center gap-2">
+                  <ClipboardList size={17} className="text-[#168FDA]" />
+
+                  <h3 className="text-xs font-bold text-[#354B5B]">
+                    Fórmula médica asociada
+                  </h3>
+                </div>
+
+                {selectedOrder.formula ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F7FAFC] p-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E8F7FF] text-[#168FDA]">
+                        <FileImage size={19} />
+                      </div>
+
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-[#354B5B]">
+                          {selectedOrder.formula.file_name || "Archivo médico"}
+                        </p>
+
+                        <p className="mt-1 text-[10px] text-[#82909C]">
+                          Estado: {selectedOrder.formula.status || "Sin estado"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleViewFormula(selectedOrder.formula!)
+                      }
+                      disabled={previewLoading}
+                      className="flex shrink-0 items-center gap-2 rounded-xl bg-[#E8F7FF] px-4 py-2.5 text-xs font-semibold text-[#168FDA] transition hover:bg-[#DDF2FC] disabled:opacity-50"
+                    >
+                      {previewLoading ? (
+                        <Loader2 size={15} className="animate-spin" />
+                      ) : (
+                        <Eye size={15} />
+                      )}
+                      Visualizar
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#82909C]">
+                    No hay una fórmula médica asociada disponible.
+                  </p>
+                )}
               </section>
 
               {/* PRODUCTOS */}
@@ -857,6 +1150,97 @@ const handleStatusChange = async (
           </div>
         </div>
       )}
+
+      {/* ====================================== */}
+      {/* VISOR DE FÓRMULA MÉDICA */}
+      {/* ====================================== */}
+
+      {(previewUrl || previewError) && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#17354A]/60 p-3 backdrop-blur-sm md:p-6"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closePreview();
+            }
+          }}
+        >
+          <div className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-[24px] bg-white shadow-2xl">
+
+            {/* CABECERA DEL VISOR */}
+            <div className="flex items-center justify-between gap-3 border-b border-[#E7EEF3] p-4 md:p-5">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E8F7FF] text-[#168FDA]">
+                  <FileImage size={19} />
+                </div>
+
+                <div className="min-w-0">
+                  <h3 className="truncate text-sm font-bold text-[#263746]">
+                    {previewName}
+                  </h3>
+
+                  <p className="text-[10px] text-[#82909C]">
+                    Vista previa de fórmula médica
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2">
+                {previewUrl && (
+                  <a
+                    href={previewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex h-9 items-center gap-2 rounded-xl bg-[#E8F7FF] px-3 text-xs font-semibold text-[#168FDA] transition hover:bg-[#DDF2FC]"
+                  >
+                    <ExternalLink size={14} />
+                    <span className="hidden sm:inline">Abrir aparte</span>
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={closePreview}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F1F5F8] text-[#526675] transition hover:bg-[#E7EEF3]"
+                >
+                  <X size={17} />
+                </button>
+              </div>
+            </div>
+
+            {/* CONTENIDO DEL VISOR */}
+            <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[#F1F5F8] p-3 md:p-5">
+              {previewError ? (
+                <div className="max-w-md text-center">
+                  <AlertCircle
+                    size={35}
+                    className="mx-auto text-red-400"
+                  />
+
+                  <p className="mt-3 text-sm font-semibold text-[#354B5B]">
+                    No se pudo visualizar el archivo
+                  </p>
+
+                  <p className="mt-2 text-xs leading-5 text-[#82909C]">
+                    {previewError}
+                  </p>
+                </div>
+              ) : previewType === "pdf" ? (
+                <iframe
+                  src={previewUrl}
+                  title="Fórmula médica"
+                  className="h-full min-h-[500px] w-full rounded-xl border border-[#E7EEF3] bg-white"
+                />
+              ) : previewType === "image" ? (
+                <img
+                  src={previewUrl}
+                  alt="Fórmula médica"
+                  className="max-h-full max-w-full rounded-xl object-contain shadow-sm"
+                />
+              ) : null}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -925,5 +1309,148 @@ function InfoItem({
         <span>{value}</span>
       </div>
     </div>
+  );
+}
+
+// ==========================================
+// COMPONENTE DE PROGRESO DE FABRICACIÓN
+// ==========================================
+
+function ManufacturingProgress({
+  status,
+}: {
+  status: OrderStatus;
+}) {
+  const steps = [
+    {
+      label: "Pendiente de fabricación",
+      shortLabel: "Pendiente",
+    },
+    {
+      label: "En fabricación",
+      shortLabel: "Fabricación",
+    },
+    {
+      label: "Listo para recoger",
+      shortLabel: "Listo",
+    },
+    {
+      label: "Enviado",
+      shortLabel: "Enviado",
+    },
+  ];
+
+  const currentStep = Math.max(
+    0,
+    steps.findIndex((step) => step.label === status)
+  );
+
+  return (
+    <section className="rounded-2xl border border-[#E7EEF3] bg-white p-4">
+      {/* ENCABEZADO */}
+      <div className="mb-6 flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-xs font-bold text-[#354B5B]">
+            Progreso de fabricación
+          </h3>
+
+          <p className="mt-1 text-[10px] text-[#82909C]">
+            Seguimiento de las etapas de producción
+          </p>
+        </div>
+
+        <span className="shrink-0 rounded-full bg-[#E8F7FF] px-3 py-1.5 text-[10px] font-semibold text-[#168FDA]">
+          {currentStep + 1} de {steps.length}
+        </span>
+      </div>
+
+      {/* LÍNEA DE PROGRESO */}
+      <div className="flex items-start">
+        {steps.map((step, index) => {
+          const completed = index < currentStep;
+          const active = index === currentStep;
+
+          return (
+            <div
+              key={step.label}
+              className="flex min-w-0 flex-1 items-start"
+            >
+              {/* ETAPA */}
+              <div className="flex min-w-0 flex-col items-center">
+                <div
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300 ${
+                    completed
+                      ? "border-[#69A132] bg-[#69A132] text-white"
+                      : active
+                        ? "border-[#168FDA] bg-[#E8F7FF] text-[#168FDA]"
+                        : "border-[#E7EEF3] bg-[#F7FAFC] text-[#AAB6BF]"
+                  }`}
+                >
+                  {completed ? (
+                    <CheckCircle2 size={19} />
+                  ) : (
+                    <span className="text-xs font-bold">
+                      {index + 1}
+                    </span>
+                  )}
+                </div>
+
+                <p
+                  className={`mt-2 text-center text-[9px] font-semibold leading-4 sm:text-[10px] ${
+                    active
+                      ? "text-[#168FDA]"
+                      : completed
+                        ? "text-[#568F1D]"
+                        : "text-[#9AA8B2]"
+                  }`}
+                >
+                  <span className="sm:hidden">
+                    {step.shortLabel}
+                  </span>
+
+                  <span className="hidden sm:inline">
+                    {step.label}
+                  </span>
+                </p>
+              </div>
+
+              {/* CONECTOR */}
+              {index < steps.length - 1 && (
+                <div
+                  className={`mt-[17px] h-[3px] min-w-2 flex-1 rounded-full transition-colors duration-300 ${
+                    index < currentStep
+                      ? "bg-[#69A132]"
+                      : "bg-[#E7EEF3]"
+                  }`}
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* ESTADO ACTUAL */}
+      <div className="mt-5 rounded-xl bg-[#F7FAFC] p-3">
+        <p className="text-[10px] text-[#82909C]">
+          Estado actual
+        </p>
+
+        <div className="mt-1 flex items-center gap-2">
+          <span
+            className={`h-2 w-2 rounded-full ${
+              currentStep === 0
+                ? "bg-[#C28A3E]"
+                : currentStep === 1
+                  ? "bg-[#168FDA]"
+                  : "bg-[#69A132]"
+            }`}
+          />
+
+          <p className="text-xs font-bold text-[#354B5B]">
+            {status}
+          </p>
+        </div>
+      </div>
+    </section>
   );
 }
